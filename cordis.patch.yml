@@ -3,7 +3,7 @@
     - id: starmap
       name: dsh-starmap
       config:
-        # 星图数据落在工作区的哪个目录
+        # globalStore:false 时的工作区回退目录；默认写全局库 <DSH_HOME>/starmap
         home: .dshstarmap
         # 遗忘：幂律指数 d（Rubin & Wenzel 1996 的实证区间是 0.3–0.7）
         decay: 0.5

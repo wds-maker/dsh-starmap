@@ -1,17 +1,17 @@
 # 省 token 的用法（写给下载这个插件的人）
 
-这套记忆系统的**默认配置是为「效果优先」调的**：切分会调模型、边预算给得比较宽。
+这套记忆系统的 **bundle 默认是「能省则省」**：自动导入默认关、边预算 4；只有你显式调用 `starmap_absorb` / `starmap_import mode=model`（或手动开启自动导入）才会花 token。作者本机为了效果把边预算调到 8，下载后不必照抄。
 如果你跑在按量计费上，或者只是想要个安静的索引，照下面这几条调，能把 token 花销压到接近零。
 
 ---
 
 ## 1. 切分：模型 → 本地
 
-事件切分是**唯一会花 token 的地方**（每次 `starmap_absorb` / `starmap_import` 一次请求）。
+事件切分是**唯一会花 token 的地方**：`starmap_absorb` 每个窗口一次请求（>6000 字自动分窗），`starmap_import mode=model` 每个会话一次请求（长会话分窗）。
 
 ```yaml
 # 默认
-mode: model      # 或 auto（有模型就用）
+mode: auto       # 有模型就用；失败自动回退本地
 
 # 省钱
 mode: local      # 强制本地「预测-误差」切分：n-gram 预测下一句，惊讶度高的地方切一刀
@@ -31,16 +31,15 @@ starmap_absorb({ text, mode: "model" })    // 单条精修：少量 token
 
 ## 2. 别每次对话都调模型
 
-`starmap_absorb` 是**手动**工具，不会自动跟踪每条消息。
-只有你显式调用才花 token；`starmap_recall` / `state` / `sweep` / `bridges` / `relink` **全是本地算法**，一分钱不花。
+`starmap_absorb` 默认是**手动**工具；0.9.2 起另有**自动导入**（每轮/退出增量导），但**默认关**，要你在 ✦ 浮窗里点 `○` 才会开启。只有显式调用或显式开启才花 token；`starmap_recall` / `state` / `sweep` / `bridges` / `relink` **全是本地算法**，一分钱不花。
 
 ---
 
 ## 3. 边预算：宽 → 窄
 
 ```yaml
-edgeBudget: 8    # 默认（效果优先）：同一件事连 8 条，簇更成团
-edgeBudget: 4    # 省钱/省内存：图更稀疏，簇更碎
+edgeBudget: 8    # 作者本机（效果优先）：同一件事连 8 条，簇更成团
+edgeBudget: 4    # bundle 默认（省钱/省内存）：图更稀疏，簇更碎
 ```
 
 边预算只影响**建图的计算量**，不影响 token。但它决定图有多"像人"：
@@ -72,13 +71,13 @@ starmap_import({ dryRun: true, limit: 200 })
 ## 6. 一份参考配置
 
 ```yaml
-# 效果优先（原作者本机用这套）
+# 效果优先（原作者本机用这套，不是 bundle 默认）
 edgeBudget: 8
 skipBudget: 2
 mode: model
 segmentTimeoutMs: 90000
 
-# 省钱优先
+# 省钱优先（bundle 默认的边预算就是 4；skipBudget 代码兜底 2，可再压到 1）
 edgeBudget: 4
 skipBudget: 1
 mode: local

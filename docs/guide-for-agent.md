@@ -1,7 +1,7 @@
 # dsh-starmap · AGENT 版说明
 
 > 给「要接手这份代码的 agent」看的。读完能直接改、能跑测试、不会踩我们已经踩过的坑。
-> 人类向的浅显说明在 [`starmap-guide.md`](starmap-guide.md)；逐日技术日志在 [`devlog.md`](devlog.md)（792+ 行，含设计稿与全部踩坑原文）。
+> 人类向的浅显说明在 [`starmap-guide.md`](starmap-guide.md)；逐日技术日志在 [`devlog.md`](devlog.md)（900+ 行，含设计稿与全部踩坑原文）。
 
 ---
 
@@ -9,12 +9,12 @@
 
 | 项 | 值 |
 |---|---|
-| 包名 / 版本 | `dsh-starmap` / **0.9.2** |
+| 包名 / 版本 | `dsh-starmap` / **0.9.3** |
 | 类型 | DSH Host 插件（bundle，带 `cordis.patch.yml`），另带一个 Web 客户端模块 |
 | 入口 | `lib/index.js` → `export const name / inject / apply` |
 | 工具 | **12 个** `starmap_*`（测试钉死这个数） |
 | 数据 | `<DSH_HOME>/starmap/graph.json`（物化视图）+ `events/<sid>.jsonl`（每会话日志）+ `autoimport.json`（自动导入账本） |
-| 测试 | `node test/run.mjs` → **82 条断言**，全绿才算完 |
+| 测试 | `node test/run.mjs` → **83 条断言**，全绿才算完 |
 | 运行时依赖 | **零**。仅两个可选 import（`dsh-tools` / `dsh-llm`），失败只 warn |
 
 ---
@@ -23,8 +23,8 @@
 
 ```bash
 cd dsh-starmap
-node test/run.mjs              # 82/82 才算绿
-node test/preview.mjs          # 用真实全局库渲染 demo/starmap.html
+node test/run.mjs              # 83/83 才算绿
+node test/preview.mjs          # 用真实全局库渲染 demo/preview-real.html（.gitignore 挡住，不会误传）
 cp -a lib/. ~/.dsh/profiles/desktop/node_modules/dsh-starmap/lib/   # 部署
 ```
 
@@ -47,7 +47,7 @@ lib/
   store.js           原子写、损坏恢复、journal 重放、老布局迁移
   journal.js         每会话 append-only 日志（events/<sid>.jsonl）
   graph.js           节点/边/簇/幂律衰减/簇熵/topicalScore/addEdge/calibrateGraph
-  gates.js           三把闸（心境阻尼 / 阻力入选 / 吸收壁）
+  gates.js           三道闸（心境阻尼 / 阻力入选 / 吸收壁）+ 三级心境 + 三层人格
   recall.js          归一化扩散 + Gumbel 采样 + 消融
   segment.js         事件切分（模型优先，本地「预测-误差」回退）
   llm.js             模型流封装（认 text / text-delta / content-delta；捕获 usage）
@@ -153,7 +153,7 @@ agent/disposed       emit     agent 卸载 → 收尾导入
 ## 8. 已知边界
 
 - 情绪词表是唯一人定的东西（59 词，四维 PAD）
-- 三级心境还没拆（共用一套 mood）
+- 三级心境已拆（`session / workspace / global`，半衰期 2h / 30h / 720h）；`recall` 按 `view` 取对应层，`graph.mood` 是 `moods.global` 的镜像
 - 合并是硬阈值，不是概率模型
 - 视频切分没做（按用户要求跳过）
 - ✦ 浮窗按钮与「每轮钩子」未经过真实人工验证（`now` 手动路径已验证）

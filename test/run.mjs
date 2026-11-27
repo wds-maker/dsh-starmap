@@ -1,7 +1,7 @@
 /**
  * dsh-starmap 回归测试。
  *
- * 纪律：先写会红的断言，再补实现。三把闸各有一组独立断言，
+ * 纪律：先写会红的断言，再补实现。三道闸各有一组独立断言，
  * 因为它们最容易在后续「优化」中被悄悄改掉。
  *
  * 跑：node test/run.mjs
@@ -311,11 +311,11 @@ if (graphMod === null) {
   });
 }
 
-/* ── 5. 三把闸 ───────────────────────────────────────────────────── */
+/* ── 5. 三道闸 ───────────────────────────────────────────────────── */
 const gatesMod = await mod('../lib/gates.js').catch(() => null);
 
 if (gatesMod === null) {
-  results.push({ name: '三把闸模块存在', pass: false, why: 'lib/gates.js 缺失' });
+  results.push({ name: '三道闸模块存在', pass: false, why: 'lib/gates.js 缺失' });
 } else {
   const { advanceMood, advancePersona, revertMood, biasGain, resistance, promotionThreshold, promotionScore, shouldPromote, stochasticRound, confirmGate } = gatesMod;
 
@@ -1359,6 +1359,35 @@ await okAsync('端到端 write → recall → state → ablate → viz 全通', 
   assert.equal(graph.nodes.length, 3);
   assert.ok(graph.edges.length > 0);
   rmSync(workspace, { recursive: true, force: true });
+});
+
+/* ── 10. 文档口径：简介必须跟实现同步 ─────────────────────────── */
+ok('文档口径与实现一致（桥候选/双路切分/三道闸/三级心境）', () => {
+  // 相对测试文件解析，不依赖从哪个目录跑
+  const root = new URL('../', import.meta.url);
+  const readDoc = (rel) => readFileSync(new URL(rel, root), 'utf8');
+  const readme = readDoc('README.md');
+  const pkg = JSON.parse(readDoc('package.json'));
+  const agent = readDoc('docs/guide-for-agent.md');
+  const budget = readDoc('docs/token-budget.md');
+
+  // 简介必须写清「已经做了」的能力
+  assert.match(readme, /桥候选/, 'README 没提桥候选');
+  assert.match(readme, /本地「预测-误差」/, 'README 没写本地切分路径');
+  assert.match(readme, /12 个 `starmap_\*` 工具/, 'README 没写 12 个工具');
+  assert.match(readme, /session \/ workspace \/ global/, 'README 没写三级心境');
+  assert.match(readme, /三层人格/, 'README 没写三层人格');
+  assert.match(pkg.description, /桥候选|切分/, 'package.json 简介没提桥候选/切分');
+
+  // 旧口径必须清掉
+  for (const [name, text] of [['README', readme], ['guide-for-agent', agent]]) {
+    assert.ok(!text.includes('三级各自的心境状态还没拆开'), `${name} 还写着「三级心境没拆」`);
+    assert.ok(!text.includes('三级心境还没拆'), `${name} 还写着「三级心境没拆」`);
+  }
+  assert.ok(!readme.includes('桥候选（顿悟）**没做**'), 'README 还写着「桥候选没做」');
+  assert.ok(!readme.includes('双时间尺度'), 'README 还留着旧「双时间尺度」闸一');
+  assert.ok(!budget.includes('不会自动跟踪每条消息'), 'token-budget 还没写自动导入');
+  assert.match(readme, /486\/526|486 \/ 526/, 'README 的情绪条数还是旧快照');
 });
 
 /* ── 汇总 ───────────────────────────────────────────────────────── */

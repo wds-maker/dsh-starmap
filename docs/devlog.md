@@ -3,6 +3,8 @@
 > 面向：下一个要改这份代码的 agent。
 > 读完这一份，应该能直接上手改，并且**不会踩我们已经踩过的坑**。
 > 人类向的说明在 `docs/starmap-guide.md`，两者不重复。
+>
+> **校订（2026-11-28）**：本文是逐日日志，历史段落保留当时口径；**当前能力以 `README.md` / `docs/guide-for-agent.md` 为准**。已对齐：桥候选已落地、事件切分双路（模型 + 本地）、三道闸为 v2（非对称调节 + 三级心境 + 三层人格）；视频/语音切分仍未做。
 
 ---
 
@@ -16,7 +18,7 @@
 | 版本 | 0.9.1（工作区 `lib/*.js` 与 profile 安装副本 **16 个文件哈希一致**——跑的就是这份） |
 | 工具 | **12 个**：`write / recall / state / sweep / ablate / bridges / relink / reglow / import / autoimport / absorb / viz` |
 | 数据 | 全局库 `<DSH_HOME>/starmap/graph.json`（物化视图，原子写）+ `events/<sid>.jsonl`（每会话 append-only）+ `autoimport.json`（自动导入的开关/去重表/成本账） |
-| 测试 | `node test/run.mjs` → **82 条断言**（2026-11-27 实测 82/82），全绿才算完 |
+| 测试 | `node test/run.mjs` → **83 条断言**（2026-11-28 实测 83/83），全绿才算完 |
 | 演示 | `node test/demo.mjs` → `demo/starmap.html`（自包含） |
 | 依赖 | **零运行时依赖**。只有两个可选 import：`@deepseek-ai/dsh-tools`、`@deepseek-ai/dsh-llm`，失败也只 warn |
 
@@ -32,7 +34,7 @@ lib/                                （17 个 .js，2026-11-27 实测）
   journal.js   每会话 append-only 日志（events/<sid>.jsonl）+ 读图时重放
   session-import.js  自动导入的账本：开关 / 去重表 / 屏蔽判定 / 成本累计
   graph.js     节点/边/簇/幂律衰减/簇熵/topicalScore/addEdge/桥候选/calibrateGraph
-  gates.js     三把闸（心境阻尼 / 阻力入选 / 吸收壁）
+  gates.js     三道闸（心境阻尼 / 阻力入选 / 吸收壁）+ 三级心境 / 三层人格
   recall.js    扩散激活 + Gumbel 采样 + 消融
   segment.js   事件切分（模型优先，本地「预测-误差」回退）
   llm.js       模型流封装（认得 text / text-delta / content-delta 三种分片）
@@ -243,7 +245,7 @@ F(x) = Fmax·(1−e^(−kx))                    x = 簇熵（=「年龄」）
 ## 6. 测试
 
 ```bash
-node test/run.mjs     # 82 条（2026-11-27 实测 82/82）
+node test/run.mjs     # 83 条（2026-11-28 实测 83/83）
 ```
 
 覆盖矩阵：
@@ -255,7 +257,7 @@ node test/run.mjs     # 82 条（2026-11-27 实测 82/82）
 | 文本层 | 二元组相似度、确定性种子、PRNG 同序列 |
 | 存储层 | 原子写、损坏→备份→空图、journal 重放 |
 | 图结构 | 合并、**边预算**、分簇（只认主题+时段）、簇熵、幂律不为负、`addEdge` 去重 |
-| 三把闸 | 回归/饱和、阻力不动权重、随机舍入保均值、k-of-n 拒绝 |
+| 三道闸 | 回归/饱和、阻力不动权重、随机舍入保均值、k-of-n 拒绝 |
 | 召回 | 四种状态、同情境可复现、换情境换种子、seedBoost |
 | 可视化 | 数据面、八条交互钩子、布局两条（散成云 / 大簇占更大空间）、浮窗四条退路 |
 | 插件面 | mock ctx 注册工具（**当前断言只要求 `>= 6` 且含 6 个具名，没钉住 11**）、DSL 守卫 |
@@ -297,7 +299,7 @@ node test/run.mjs     # 82 条（2026-11-27 实测 82/82）
 > 下面大部分已经有了**完整设计稿**，见第 10 节。先读 10，再动手；10.8 的冲突清单会咬人。
 
 1. ~~**桥候选（顿悟）**~~ —— **已落地（0.9.x）**：`starmap_bridges` 离线扫「光晕像、无边、跨簇、3–5 跳」的节点对，写进 `graph.bridges`，会话开始时出现在「疙瘩」提示里（`keep:false` 只扫不记）。
-2. **真正的事件切分**：现在 `starmap_absorb` 按空行/句子切，没有事件边界检测（变化点检测）。
+2. ~~**真正的事件切分**~~ —— **已落地（0.9.x）**：`segment.js` 双路——模型（文本+图像）优先，失败回退本地「预测-误差」；`starmap_import` 默认本地。
 3. **召回历史**：`lastRecall` 只存最近一次；要做「回忆轨迹」得存一个 ring buffer。
 4. **触屏双指**（第 9 条）、**录 GIF**（第 10 条）。
 5. **recalibrate 独立工具**：`graph.js · calibrateGraph()` 早已存在（`relink` / `reglow` 都在用），只是还没包成单独的工具。
@@ -328,7 +330,7 @@ node test/run.mjs     # 82 条（2026-11-27 实测 82/82）
 
 ### 10.1 事件切分：预测-比较误差 + 多模态融合
 
-**问题**：现在的 `segment()` 按空行/句子切，是占位实现，不是切分。
+**问题**（写设计稿时；现已由 `segment.js` 双路实现取代）：当时的 `segment()` 按空行/句子切，是占位实现，不是切分。
 
 **理论**：事件切分 ≈ 预测编码——在"预测失败"的地方切一刀（Zacks 的事件切分理论）。
 
@@ -643,7 +645,7 @@ P_merge = σ( a·sim − b·distinct + c·ln(1+Δt/τ) − d·(recalls_i + recal
 **后来补上了**（0.9.x，已不是设计稿）：每会话 append-only 日志 + 物化视图已是现实——
 `lib/journal.js`（161 行）按会话写 `events/<sid>.jsonl`；`store.js` 存档时 `diff()` 出增量、
 `appendRecord()` 追加，读图时 `readRecords()` 重放视图之后的记录，于是 last-writer-wins 变成「谁写的都不丢」。
-**仍未做**：三级各自的心境状态（共用一套 mood）。
+**已补上**（0.9.x）：三级心境（`session / workspace / global`，半衰期 2h / 30h / 720h），`recall` 按 `view` 取对应层；`graph.mood` 是 `moods.global` 的镜像。
 
 **客户端插件的接法**（下次别再摸一遍）：
 ```js
@@ -667,7 +669,7 @@ window.__ModuleLoader__.load({ id, factory: require => { const React = require('
 ## 12. 给接手者的顺序建议
 
 1. 先跑 `node test/run.mjs`，确认绿。
-2. 读 `gates.js`（三把闸是最容易被后续优化改坏的部分）。
+2. 读 `gates.js`（三道闸是最容易被后续优化改坏的部分）。
 3. 读 `recall.js` 的 `recall()`，特别注意温度那两行。
 4. 改完代码：跑测试 → `cp` 到 profile → 对 `include:starmap` disable/enable → 用 `starmap_state` 验证。
 5. 任何新坑，写进这份第 5 节，带**症状**，因为下一个人只会搜症状。
@@ -736,15 +738,15 @@ lib/client.js  DSH 浮窗：右下角 ✦ → iframe 指向实时页（不再自
 
 ```bash
 cd dsh-starmap
-node test/run.mjs                      # 82 条
-node test/preview.mjs                  # 用真实全局库渲 demo/starmap.html
+node test/run.mjs                      # 83 条
+node test/preview.mjs                  # 用真实全局库渲 demo/preview-real.html（.gitignore 挡住）
 # 实时页（不需要 GUI 登录态）：
 #   http://127.0.0.1:<port>/api/dsh-starmap/view?format=html&view=global
 ```
 
 ### 13.5 已知限制（诚实版）
 
-- （**0.9.0 当时的快照**；现状见 §14.5 = 524/596）库里 **19/596** 个节点有非零情绪向量（导入走的是本地切分）。所以星图那时几乎全是一片中性紫白，
+- （**0.9.0 当时的快照**；当前 2026-11-28：526 节点 / 486 有非零情绪，见 README）库里 **19/596** 个节点有非零情绪向量（导入走的是本地切分）。所以星图那时几乎全是一片中性紫白，
   暖色只是零星几颗。想要「冷暖分明」必须重导（`starmap_import({mode:"model"})`）——
   **渲染端不替数据造假**：没有情绪值就是没有，不会按字数或哈希去伪造颜色。
 - 596 节点 / 2681 边在 1256×808 下稳定 240fps（自动化浏览器，无 vsync）；真实窗口受屏幕刷新率限制。
@@ -826,7 +828,7 @@ starmap_reglow({ batch=12, limit?, force?, dryRun?, cwd? })
 
 ### 14.6 顺带确认的事
 
-- 补色**没有**动：文本、t0、w0/w、hits、recalls、三把闸、召回公式、渲染层参数
+- 补色**没有**动：文本、t0、w0/w、hits、recalls、三道闸、召回公式、渲染层参数
 - `cal` 从 revision 1 走到 6，每次都是「重算→立刻重连」成对出现，没有留下 z 与 s 对不上的中间态
 
 ---
@@ -888,3 +890,12 @@ agent/disposed ──────┴─→ runSessionImport(ctx, opts, kind, pay
 - **每轮导 = 每轮一次模型调用**。长会话会被反复计费，用户认为「再贵也比长线任务的零头便宜」。
 - `minChars: 600` 只挡碎片会话，挡不住「每轮都超 600 字」的场景；要省就把 `trigger` 换成 `dispose`。
 - 进程被强杀时那一轮可能没导（`turn-stopping` 在轮次关闭前跑，正常情况下不丢）。
+
+---
+
+## 16. 0.9.3 · 文档口径统一（无行为变更）
+
+- 起因：DSH 安装副本里的 README 还是 0.9.1 的——只列 7 个工具、写着桥候选「没做」、切分「按空行/句子」、闸一还是旧的「双时间尺度」。代码早已是 0.9.2 的实现，简介没跟上。
+- 动作：README 的「三道闸」重写为 v2 口径（非对称调节 + 三级心境 + `μ → π → μ0` 三层人格 + 饱和回落 + 对抗性偏置）；工具面补到 12 个；配置区分 bundle 默认与代码兜底默认；情绪快照更新为 526/486；双击行为写准（星=飞过去，空白=回正）。
+- 文档：`guide-for-agent.md` / `starmap-guide.md` / `token-budget.md` / 本日志同步；`package.json` 简介加入双路切分与桥候选。
+- 守卫：`test/run.mjs` 新增「文档口径」断言（83 条），旧句再出现就红。
