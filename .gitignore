@@ -1,0 +1,30 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+coverage/
+
+# 本地演示与生成物
+demo/
+*.tmp
+.tmp-*/
+
+# 星图数据（含你的真实记忆，绝不入库）
+.dshstarmap/
+events/
+autoimport.json
+graph*.json
+graph.backup-*
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log
+npm-debug.log*
+
+# 本地草稿
+inbox/

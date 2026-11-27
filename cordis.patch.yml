@@ -1,0 +1,26 @@
+# dsh-starmap bundle patch.
+- insert:
+    - id: starmap
+      name: dsh-starmap
+      config:
+        # 星图数据落在工作区的哪个目录
+        home: .dshstarmap
+        # 遗忘：幂律指数 d（Rubin & Wenzel 1996 的实证区间是 0.3–0.7）
+        decay: 0.5
+        # 认知惯性必须挂在"入选闸门"上，不挂在权重更新律上，
+        # 否则 x 一大可塑性就趋零，人格冻死。
+        resistanceMax: 1.0
+        resistanceK: 0.35
+        # 边预算：稀疏是"末梢事件群归于平静"的前提，稠密图里波只在核心里打转
+        edgeBudget: 4
+        # 吸收壁：升级必须 k 次独立确认，单靠噪声累积不能升级（防赌徒破产）
+        confirmNeeded: 3
+        # 混沌概率：采样温度，作用在"选择"上，不作用在"存储"上
+        seedGamma: 3.0
+        edgeGamma: 1.6
+        # 心境阻尼：快变量向慢变量回归的半衰期（小时）
+        moodHalfLifeHours: 30
+        # 情感负载超过这个值，召回偏置开始饱和而不是继续放大
+        moodClamp: 0.85
+        # 会话开始时注入一行心境 + 三颗最亮的星（很短，且标了是插件上下文）
+        injectMood: true
