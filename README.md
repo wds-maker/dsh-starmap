@@ -20,6 +20,8 @@
 - **在 DSH 里**：右下角 ✦ 打开浮窗（`Esc` / ✕ / 点窗外 / 再点一次 ✦ 都能退出）
 - **单独打开**：`starmap_viz` 导出自包含 HTML，双击即可（数据、引擎、应用层全内联，不联网）
 - **实时页**：`http://127.0.0.1:<port>/api/dsh-starmap/view?format=html&view=global`
+- **不用装也能看**：仓库里的 [`demo/starmap.html`](demo/starmap.html) 是**合成数据**的演示（28 件事、70 条边），下载双击即可；GitHub 不直接渲染 HTML，可走 [htmlpreview 在线看](https://htmlpreview.github.io/?https://github.com/wds-maker/dsh-starmap/blob/master/demo/starmap.html)。
+  ⚠️ 这个文件必须由 `node test/demo.mjs`（假数据）生成；`node test/preview.mjs` 渲染的是**你的真实记忆**，已改为输出到 `demo/preview-real.html`（被 .gitignore 挡住，不会误传）。
 
 | 读法 | 含义 |
 |---|---|
