@@ -1,0 +1,2595 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>记忆星图 · demo</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #e8eeff;
+    --dim: rgba(186, 202, 242, 0.62);
+    --dimmer: rgba(158, 178, 224, 0.42);
+    --glass: rgba(9, 14, 30, 0.62);
+    --glass-2: rgba(14, 20, 40, 0.72);
+    --edge: rgba(120, 160, 255, 0.16);
+    --accent: #7fb2ff;
+    --warm: #ffb46b;
+    --mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+    --sans: ui-sans-serif, "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #04060f; color: var(--ink);
+    font-family: var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(120% 90% at 50% 38%, rgba(16, 28, 68, 0.40), rgba(4, 6, 15, 0) 60%),
+      radial-gradient(70% 58% at 80% 90%, rgba(40, 22, 66, 0.30), rgba(4, 6, 15, 0) 72%);
+  }
+  #gl, #fx { position: fixed; inset: 0; display: block; z-index: 1; }
+  #gl { width: 100%; height: 100%; cursor: grab; }
+  #gl:active { cursor: grabbing; }
+  #fx { pointer-events: none; }
+
+  #hud { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+  #hud > * { pointer-events: auto; }
+
+  .glass {
+    background: linear-gradient(180deg, var(--glass-2), var(--glass));
+    border: 1px solid var(--edge);
+    border-radius: 16px;
+    box-shadow: 0 20px 60px -28px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    backdrop-filter: blur(18px) saturate(135%);
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
+  }
+
+  /* ── 标题块 ── */
+  #brand { position: fixed; left: 30px; top: 24px; max-width: 46vw; text-shadow: 0 2px 24px rgba(2, 6, 20, 0.9); }
+  #brand .eyebrow {
+    font-size: 10px; letter-spacing: 0.34em; text-transform: uppercase;
+    color: rgba(142, 172, 232, 0.6); font-weight: 600;
+  }
+  #brand h1 {
+    margin: 6px 0 8px; font-size: 27px; font-weight: 600; letter-spacing: 0.16em;
+    color: #f2f6ff; text-shadow: 0 0 28px rgba(110, 160, 255, 0.45);
+  }
+  #brand .stats { font-family: var(--mono); font-size: 11.5px; color: var(--dim); letter-spacing: 0.04em; }
+  #brand .stats b { color: #dce7ff; font-weight: 600; }
+  #brand .stats i { font-style: normal; padding: 0 7px; color: rgba(140, 165, 220, 0.4); }
+  #brand .stats .fps { color: rgba(140, 170, 230, 0.5); }
+
+  /* ── 视图切换 ── */
+  #views {
+    position: fixed; left: 50%; top: 24px; transform: translateX(-50%);
+    display: flex; gap: 4px; padding: 4px; border-radius: 999px;
+  }
+  #views[hidden] { display: none; }
+  #views button {
+    appearance: none; border: 0; background: transparent; color: var(--dim);
+    font-family: var(--sans); font-size: 12px; letter-spacing: 0.08em;
+    padding: 7px 18px; border-radius: 999px; cursor: pointer; transition: all 0.22s ease;
+  }
+  #views button:hover { color: #dce7ff; background: rgba(120, 160, 255, 0.08); }
+  #views button.on {
+    color: #fff; background: linear-gradient(180deg, rgba(84, 128, 255, 0.42), rgba(60, 96, 220, 0.3));
+    box-shadow: 0 0 0 1px rgba(130, 170, 255, 0.32) inset, 0 6px 22px -10px rgba(90, 140, 255, 0.9);
+  }
+
+  /* ── 心境 ── */
+  #mood {
+    position: fixed; right: 30px; top: 24px; display: flex; align-items: center; gap: 12px;
+    padding: 10px 16px 10px 12px; --mood-rgb: 178, 196, 255;
+  }
+  #mood::after {
+    content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px; border-radius: 2px;
+    background: linear-gradient(180deg, rgba(var(--mood-rgb), 0.9), rgba(var(--mood-rgb), 0.05));
+  }
+  #compass { width: 52px; height: 52px; opacity: 0.9; }
+  #mood .mood-label { font-size: 13.5px; font-weight: 600; letter-spacing: 0.1em; color: rgb(var(--mood-rgb)); }
+  #mood .mood-sub { font-family: var(--mono); font-size: 10.5px; color: var(--dimmer); margin-top: 3px; }
+
+  /* ── 信息卡 ── */
+  #card {
+    position: fixed; right: 30px; top: 104px; width: 306px; padding: 18px 18px 16px;
+    opacity: 0; transform: translateX(14px) scale(0.98); transform-origin: 100% 0;
+    transition: opacity 0.34s ease, transform 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: none; --node-rgb: 178, 196, 255;
+  }
+  #card.on { opacity: 1; transform: none; pointer-events: auto; }
+  #card .x {
+    position: absolute; right: 10px; top: 8px; appearance: none; border: 0; background: transparent;
+    color: var(--dimmer); font-size: 18px; line-height: 1; cursor: pointer; padding: 6px;
+  }
+  #card .x:hover { color: #fff; }
+  #card .eyebrow { font-size: 9.5px; letter-spacing: 0.26em; text-transform: uppercase; color: rgba(142, 172, 232, 0.6); font-weight: 600; }
+  #card .card-text {
+    margin: 9px 0 14px; font-size: 13.5px; line-height: 1.78; color: #e7eeff;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+    overflow: hidden; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
+  }
+  #card .kv-row { display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; padding: 4px 0; border-bottom: 1px dashed rgba(120, 160, 255, 0.09); }
+  #card .kv-row span { color: var(--dimmer); letter-spacing: 0.04em; }
+  #card .kv-row b { font-family: var(--mono); font-weight: 500; color: #cfdbf8; }
+  #card .kv-row.warn b { color: rgba(255, 190, 140, 0.85); }
+  #card .card-curve { margin-top: 12px; }
+  #card .curve-svg { width: 100%; height: 46px; display: block; }
+  #card .curve-note { font-size: 9.5px; color: rgba(150, 172, 220, 0.42); margin-top: 4px; letter-spacing: 0.03em; }
+  #card .card-path { margin-top: 12px; }
+  #card .path-title { font-size: 10.5px; letter-spacing: 0.06em; color: rgba(160, 182, 232, 0.62); margin-bottom: 7px; }
+  #card .path-title.dim { color: rgba(150, 172, 220, 0.36); margin-bottom: 0; }
+  #card .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  #card .chip {
+    font-size: 10.5px; padding: 3px 9px; border-radius: 999px; color: #d3ddfa;
+    background: rgba(120, 160, 255, 0.1); border: 1px solid rgba(120, 160, 255, 0.2);
+  }
+
+  /* ── 图例 ── */
+  #legend { position: fixed; left: 30px; bottom: 26px; width: 226px; text-shadow: 0 2px 14px rgba(2, 6, 20, 0.9); }
+  #legend .ramp {
+    height: 5px; border-radius: 4px;
+    background: linear-gradient(90deg, rgb(34, 86, 255), rgb(78, 176, 255) 32%, rgb(178, 196, 255) 52%, rgb(255, 186, 104) 78%, rgb(255, 116, 78));
+    box-shadow: 0 0 16px rgba(110, 160, 255, 0.45);
+  }
+  #legend .ramp-words { display: flex; justify-content: space-between; font-size: 10px; color: var(--dimmer); margin-top: 7px; letter-spacing: 0.08em; }
+  #legend .legend-note { font-size: 10px; color: rgba(150, 172, 220, 0.4); margin-top: 8px; letter-spacing: 0.04em; }
+
+  /* ── 时间轴 ── */
+  #tl {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px; padding: 11px 16px; border-radius: 999px;
+    width: min(560px, 58vw);
+  }
+  #tl .tl-date { font-family: var(--mono); font-size: 11px; color: #cfdbf8; min-width: 62px; text-align: center; letter-spacing: 0.05em; }
+  #tl input[type='range'] {
+    flex: 1; -webkit-appearance: none; appearance: none; height: 3px; border-radius: 3px;
+    background: linear-gradient(90deg, rgba(96, 140, 255, 0.55), rgba(255, 190, 120, 0.5));
+    outline: none; cursor: pointer;
+  }
+  #tl input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #eaf1ff;
+    box-shadow: 0 0 0 3px rgba(120, 160, 255, 0.22), 0 0 16px rgba(120, 160, 255, 0.85); cursor: pointer;
+  }
+  #tl input[type='range']::-moz-range-thumb {
+    width: 12px; height: 12px; border: 0; border-radius: 50%; background: #eaf1ff;
+    box-shadow: 0 0 0 3px rgba(120, 160, 255, 0.22), 0 0 16px rgba(120, 160, 255, 0.85);
+  }
+  #tl button {
+    appearance: none; border: 1px solid rgba(120, 160, 255, 0.24); background: rgba(120, 160, 255, 0.08);
+    color: #cfdbf8; font-family: var(--sans); font-size: 11px; letter-spacing: 0.06em;
+    padding: 6px 13px; border-radius: 999px; cursor: pointer; transition: all 0.2s ease; white-space: nowrap;
+  }
+  #tl button:hover { background: rgba(120, 160, 255, 0.18); color: #fff; }
+
+  /* ── 提示 ── */
+  #hint {
+    position: fixed; right: 30px; bottom: 26px; text-align: right; line-height: 1.85;
+    font-size: 10.5px; color: rgba(150, 172, 220, 0.44); letter-spacing: 0.04em;
+    text-shadow: 0 2px 14px rgba(2, 6, 20, 0.9);
+  }
+  #hint b {
+    font-family: var(--mono); font-weight: 600; color: rgba(206, 220, 250, 0.8);
+    border: 1px solid rgba(120, 160, 255, 0.2); border-radius: 4px; padding: 0 4px; margin: 0 1px;
+  }
+
+  /* ── 顶部横幅 ── */
+  #banner {
+    position: fixed; left: 50%; top: 74px; transform: translate(-50%, -8px);
+    padding: 7px 18px; border-radius: 999px; font-size: 11.5px; letter-spacing: 0.06em;
+    color: #dbe6ff; background: rgba(10, 16, 34, 0.78); border: 1px solid var(--edge);
+    opacity: 0; visibility: hidden; transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s 0.3s;
+    pointer-events: none;
+    box-shadow: 0 12px 40px -20px rgba(0, 0, 0, 0.9);
+  }
+  #banner.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.3s ease, transform 0.3s ease; }
+
+  /* ── 空视图 ── */
+  #empty {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -46%);
+    padding: 22px 28px; text-align: center; opacity: 0; visibility: hidden;
+    transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s 0.4s;
+    pointer-events: none;
+  }
+  #empty.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); }
+  #empty .empty-title { font-size: 14px; letter-spacing: 0.1em; color: #e2eaff; }
+  #empty .empty-sub { font-size: 11.5px; color: rgba(160, 182, 232, 0.6); margin-top: 8px; letter-spacing: 0.04em; }
+
+  /* ── 启动遮罩 ── */
+  #boot {
+    position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; background: #04060f;
+    transition: opacity 0.5s ease; letter-spacing: 0.14em;
+  }
+  #boot.gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.5s ease, visibility 0s 0.5s; }
+  #boot.fail { background: #04060f; }
+  #boot .boot-ring {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(120, 160, 255, 0), rgba(140, 180, 255, 0.9));
+    mask: radial-gradient(circle, transparent 58%, #000 60%);
+    -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%);
+    animation: spin 1.1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #boot .boot-txt { font-size: 11.5px; color: rgba(170, 190, 240, 0.72); text-align: center; line-height: 2; }
+  #boot .boot-txt span { font-size: 10.5px; color: rgba(150, 172, 220, 0.4); }
+
+  /* ── 纯净模式 ── */
+  body.pure #brand, body.pure #views, body.pure #mood, body.pure #card,
+  body.pure #legend, body.pure #tl, body.pure #hint, body.pure #banner {
+    opacity: 0 !important; pointer-events: none !important;
+  }
+  #brand, #views, #mood, #legend, #tl, #hint { transition: opacity 0.4s ease; }
+
+  @media (max-width: 920px) {
+    #brand { left: 18px; top: 16px; max-width: 62vw; }
+    #brand h1 { font-size: 21px; }
+    #mood { right: 14px; top: 14px; padding: 8px 12px; }
+    #compass { width: 42px; height: 42px; }
+    #card { right: 14px; left: 14px; width: auto; top: auto; bottom: 88px; max-height: 46vh; overflow: auto; }
+    #legend { display: none; }
+    #tl { width: calc(100vw - 32px); bottom: 14px; }
+    #hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fx"></canvas>
+<div id="hud">
+<header id="brand">
+  <div class="eyebrow">Memory Sea · 记忆星图</div>
+  <h1>意识海</h1>
+  <div class="stats" id="stats">—</div>
+</header>
+
+<nav id="views" class="glass" hidden>
+  <button data-view="global">全局</button>
+  <button data-view="workspace">工作区</button>
+  <button data-view="session">会话</button>
+</nav>
+
+<section id="mood" class="glass">
+  <canvas id="compass" width="52" height="52"></canvas>
+  <div>
+    <div class="mood-label" id="moodLabel">—</div>
+    <div class="mood-sub" id="moodSub"></div>
+  </div>
+</section>
+
+<aside id="card" class="glass">
+  <button id="cardClose" class="x" aria-label="关闭">×</button>
+  <div class="eyebrow" id="cardKicker">事件</div>
+  <div class="card-text" id="cardText"></div>
+  <div class="card-kv" id="cardKv"></div>
+  <div class="card-curve" id="cardCurve"></div>
+  <div class="card-path" id="cardPath"></div>
+</aside>
+
+<div id="legend">
+  <div class="ramp"></div>
+  <div class="ramp-words"><span>负 · 冷</span><span>平</span><span>正 · 暖</span></div>
+  <div class="legend-note">亮 = 权重 · 晕大 = 记得糊 · 灰雾 = 从没被想起过</div>
+</div>
+
+<div id="tl" class="glass">
+  <span class="tl-date" id="tlDate">现在</span>
+  <input id="tlRange" type="range" min="0" max="1000" value="1000" aria-label="时间轴">
+  <button id="tlNow">回到现在</button>
+</div>
+
+<div id="hint">
+  <div>拖拽旋转 · 滚轮推进 · 右键平移 · 双击飞过去</div>
+  <div>点星 = 唤起 · 再点一颗 = 最短路径 · <b>H</b> 纯净 · <b>S</b> 存图</div>
+</div>
+
+<div id="empty" class="glass">
+  <div class="empty-title">这个视图还没有事件</div>
+  <div class="empty-sub">换到「全局」看看全部记忆，或者先去记一件事</div>
+</div>
+<div id="banner"></div>
+<div id="fps" hidden></div>
+</div>
+<div id="boot"><div class="boot-ring"></div><div class="boot-txt">意识海 · 生成中</div></div>
+<noscript><div style="position:fixed;inset:0;display:grid;place-items:center">这份星图需要 JavaScript</div></noscript>
+<script>window.__STARMAP_BOOT__ = { data: {"title":"记忆星图 · demo","generatedAt":1795790966198,"view":"global","stats":{"nodes":28,"edges":70,"total":28,"mood":[0.0474703949717329,0.0949407899434658,0,0.0949407899434658],"mu0":[0,0,0,0],"decay":{"d":0.5,"tau":0.5}},"clusters":[{"id":0,"count":25,"label":"权重·星图","weight":0.505},{"id":1,"count":3,"label":"多肉·一棵","weight":0.492}],"lastRecall":{"at":1795790966185,"query":"深夜 怀疑 这套东西 有没有用","seed":1135893254,"ctx":"demo|recall|深夜 怀疑 这套东西 有没有用","hits":["e_0018","e_0024","e_0028"],"level":"global","litBridges":0},"nodes":[{"id":"e_0001","text":"和另一台 DSH 讨论记忆星图，权重和影响绕进去了，有点烦","glow":[-0.6,0.5,0.25,0.5],"z":[-1.3333333333333333,1.1111111111111112,0.5555555555555556,0.9090909090909091],"spread":0,"w":1,"w0":1,"t0":1790434166185,"touched":1795790966185,"hits":2,"recalls":1,"level":"short","cluster":0,"scope":{},"p":{"x":154,"y":239,"z":-139}},{"id":"e_0002","text":"定下口径：权重是事件属性，影响是每次现算的流量，心里踏实了","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":1,"w0":1,"t0":1790520566185,"touched":1795790966185,"hits":2,"recalls":1,"level":"short","cluster":0,"scope":{},"p":{"x":-71,"y":496,"z":-70}},{"id":"e_0003","text":"发现 F=e^x 会让人格冻死，挺惊讶","glow":[0.1,0.6,0.2,0.35],"z":[0.22222222222222224,1.3333333333333333,0.4444444444444445,0.6363636363636362],"spread":0,"w":0.09090909090909091,"w0":1,"t0":1790606966185,"touched":1790606966185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-88,"y":270,"z":52}},{"id":"e_0004","text":"想通阻力应该挂在入选闸门上，而不是挂在权重更新上，特别开心","glow":[1,0.675,0.81,0.2025],"z":[2.2222222222222223,1.5,1.8,0.36818181818181817],"spread":0,"w":0.09245003270420485,"w0":1,"t0":1790779766185,"touched":1790779766185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-4,"y":349,"z":149}},{"id":"e_0005","text":"补上心境阻尼，觉得这套东西终于能落地了","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":0.09325048082403138,"w0":1,"t0":1790866166185,"touched":1790866166185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":252,"y":127,"z":228}},{"id":"e_0006","text":"写召回层，温度公式写反了，排查到半夜，好累","glow":[-0.45,-0.45,0.1,0.15],"z":[-1,-1,0.22222222222222224,0.2727272727272727],"spread":0,"w":0.0949157995752499,"w0":1,"t0":1791038966185,"touched":1791038966185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-38,"y":-45,"z":-148}},{"id":"e_0007","text":"凌晨下楼买了碗白饭，偷吃 token 被自己抓包，心虚","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":1,"w0":1,"t0":1791211766185,"touched":1795790966185,"hits":3,"recalls":2,"level":"short","cluster":0,"scope":{},"p":{"x":-213,"y":39,"z":-131}},{"id":"e_0008","text":"服务器炸了，排查到凌晨四点，焦虑","glow":[-0.55,0.65,0.15,0.7],"z":[-1.2222222222222223,1.4444444444444444,0.3333333333333333,1.2727272727272725],"spread":0,"w":1,"w0":1,"t0":1791298166185,"touched":1795790966185,"hits":3,"recalls":2,"level":"short","cluster":0,"scope":{},"p":{"x":6,"y":365,"z":-224}},{"id":"e_0009","text":"部署脚本终于跑通，松了一口气","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":1,"w0":1,"t0":1791470966185,"touched":1795790966185,"hits":3,"recalls":2,"level":"short","cluster":0,"scope":{},"p":{"x":-72,"y":39,"z":38}},{"id":"e_0010","text":"和爸妈打电话聊了很久，很温暖","glow":[0.81,-0.135,0.6075,-0.27],"z":[1.8,-0.3,1.35,-0.4909090909090909],"spread":0,"w":0.10050378152592121,"w0":1,"t0":1791557366185,"touched":1791557366185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":73,"y":181,"z":116}},{"id":"e_0011","text":"用户说「不对，重画」，返工重画了三版，有点委屈","glow":[-0.6,0.3,0.1,0.5],"z":[-1.3333333333333333,0.6666666666666666,0.22222222222222224,0.9090909090909091],"spread":0,"w":1,"w0":1,"t0":1791730166185,"touched":1795790966185,"hits":2,"recalls":1,"level":"short","cluster":0,"scope":{},"p":{"x":125,"y":-35,"z":226}},{"id":"e_0012","text":"把星图导出成 HTML，第一次看到自己写的记忆变成一张银河，兴奋","glow":[0.7,0.9,0.65,0.4],"z":[1.5555555555555554,2,1.4444444444444444,0.7272727272727273],"spread":0,"w":0.10482848367219183,"w0":1,"t0":1791902966185,"touched":1791902966185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-330,"y":198,"z":-13}},{"id":"e_0013","text":"用户说「做成插件」，压力有点大","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":0.105999788000636,"w0":1,"t0":1791989366185,"touched":1791989366185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-62,"y":105,"z":240}},{"id":"e_0014","text":"边预算卡死之后才发现，稀疏是波有末梢的前提，想通了","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":0.10976425998969035,"w0":1,"t0":1792248566185,"touched":1792248566185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-188,"y":-120,"z":-80}},{"id":"e_0015","text":"赌徒破产那段想明白的瞬间，很得意","glow":[0.81,0.81,1,0.135],"z":[1.8,1.8,2.2222222222222223,0.24545454545454545],"spread":0,"w":0.1111111111111111,"w0":1,"t0":1792334966185,"touched":1792334966185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":59,"y":205,"z":-309}},{"id":"e_0016","text":"忘记保存，白写了一个钟头，崩溃","glow":[-0.85,0.6,0,0.8],"z":[-1.8888888888888888,1.3333333333333333,0,1.4545454545454546],"spread":0,"w":0.11396057645963795,"w0":1,"t0":1792507766185,"touched":1792507766185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-128,"y":131,"z":-284}},{"id":"e_0017","text":"早上煮了咖啡，坐在窗边看楼下的人流，平静","glow":[0.18,-0.5,0.5,-0.5],"z":[0.39999999999999997,-1.1111111111111112,1.1111111111111112,-0.9090909090909091],"spread":0,"w":1,"w0":1,"t0":1792680566185,"touched":1795790966185,"hits":2,"recalls":1,"level":"short","cluster":0,"scope":{},"p":{"x":-265,"y":191,"z":82}},{"id":"e_0018","text":"散步看到晚霞烧了半个天，很温暖","glow":[0.81,-0.135,0.6075,-0.27],"z":[1.8,-0.3,1.35,-0.4909090909090909],"spread":0,"w":1,"w0":1,"t0":1792939766185,"touched":1795790966185,"hits":2,"recalls":1,"level":"short","cluster":0,"scope":{},"p":{"x":-82,"y":-3,"z":36}},{"id":"e_0019","text":"收到一封很长的信，看完有点感动","glow":[0.65,0.35,0.3,0.15],"z":[1.4444444444444444,0.7777777777777777,0.6666666666666666,0.2727272727272727],"spread":0,"w":0.12598815766974242,"w0":1,"t0":1793112566185,"touched":1793112566185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":220,"y":96,"z":-28}},{"id":"e_0020","text":"同事把功劳领走了，懒得吵，不爽","glow":[-0.55,0.35,0.4,0.4],"z":[-1.2222222222222223,0.7777777777777777,0.888888888888889,0.7272727272727273],"spread":0,"w":1,"w0":1,"t0":1793285366185,"touched":1795790966185,"hits":3,"recalls":2,"level":"short","cluster":0,"scope":{},"p":{"x":-59,"y":-83,"z":43}},{"id":"e_0021","text":"半夜想起一件很小的事，说不出是哪件，只是一种味道","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":1,"w0":1,"t0":1793544566185,"touched":1795790966185,"hits":4,"recalls":3,"level":"long","cluster":0,"scope":{},"p":{"x":56,"y":169,"z":169}},{"id":"e_0022","text":"翻到三个月前的笔记，发现当时的判断全错了，有点羞愧","glow":[-0.65,0.45,0.1,0.6],"z":[-1.4444444444444444,1,0.22222222222222224,1.0909090909090908],"spread":0,"w":0.14586499149789456,"w0":1,"t0":1793803766185,"touched":1793803766185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-46,"y":-138,"z":-96}},{"id":"e_0023","text":"把情绪词表从 40 词扩到 59 词，满足","glow":[0.65,0.15,0.6,0],"z":[1.4444444444444444,0.3333333333333333,1.3333333333333333,0],"spread":0,"w":0.15617376188860607,"w0":1,"t0":1794062966185,"touched":1794062966185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":108,"y":23,"z":273}},{"id":"e_0024","text":"深夜怀疑这套东西到底有没有用，沮丧","glow":[-0.75,-0.35,0.15,0.35],"z":[-1.6666666666666665,-0.7777777777777777,0.3333333333333333,0.6363636363636362],"spread":0,"w":1,"w0":1,"t0":1794322166185,"touched":1795790966185,"hits":2,"recalls":1,"level":"short","cluster":0,"scope":{},"p":{"x":135,"y":97,"z":91}},{"id":"e_0025","text":"第二天跑完消融测试，确认它是承重的，雀跃","glow":[0,0,0,0],"z":[0,0,0,0],"spread":1,"w":0.18569533817705186,"w0":1,"t0":1794581366185,"touched":1794581366185,"hits":1,"recalls":0,"level":"short","cluster":0,"scope":{},"p":{"x":-68,"y":87,"z":25}},{"id":"e_0026","text":"养的多肉枯了一棵，说不上难过，就是有点失落","glow":[-0.0375,-0.27,0.2,0.275],"z":[-0.08333333333333333,-0.6,0.4444444444444445,0.5],"spread":0.2819,"w":0.2182178902359924,"w0":1,"t0":1794926966185,"touched":1794926966185,"hits":1,"recalls":0,"level":"short","cluster":1,"scope":{},"p":{"x":-262,"y":-204,"z":-189}},{"id":"e_0027","text":"读完了那篇记忆重建的综述，好奇","glow":[0.35,0.5,0.45,0.2],"z":[0.7777777777777777,1.1111111111111112,1,0.36363636363636365],"spread":0,"w":0.25819888974716115,"w0":1,"t0":1795186166185,"touched":1795186166185,"hits":1,"recalls":0,"level":"short","cluster":1,"scope":{},"p":{"x":-329,"y":-107,"z":-77}},{"id":"e_0028","text":"把三把闸补齐，第一次觉得可以交给别人用了，安心","glow":[0.5,-0.05,0.55,-0.25],"z":[1.1111111111111112,-0.11111111111111112,1.2222222222222223,-0.45454545454545453],"spread":0,"w":1,"w0":1,"t0":1795445366185,"touched":1795790966185,"hits":2,"recalls":1,"level":"short","cluster":1,"scope":{},"p":{"x":-437,"y":-136,"z":-94}}],"edges":[{"a":"e_0001","b":"e_0002","s":0.1229,"kind":"link"},{"a":"e_0001","b":"e_0003","s":0.4254,"kind":"link"},{"a":"e_0002","b":"e_0003","s":0.1075,"kind":"link"},{"a":"e_0003","b":"e_0004","s":0.46,"kind":"link"},{"a":"e_0002","b":"e_0004","s":0.062,"kind":"link"},{"a":"e_0001","b":"e_0004","s":0.05,"kind":"link"},{"a":"e_0004","b":"e_0005","s":0.1075,"kind":"link"},{"a":"e_0003","b":"e_0005","s":0.0552,"kind":"link"},{"a":"e_0002","b":"e_0005","s":0.0395,"kind":"link"},{"a":"e_0001","b":"e_0005","s":0.0283,"kind":"link"},{"a":"e_0004","b":"e_0006","s":-0.3189,"kind":"link"},{"a":"e_0003","b":"e_0006","s":-0.2824,"kind":"link"},{"a":"e_0001","b":"e_0006","s":0.1246,"kind":"link"},{"a":"e_0005","b":"e_0006","s":0.077,"kind":"link"},{"a":"e_0006","b":"e_0007","s":0.077,"kind":"link"},{"a":"e_0002","b":"e_0007","s":0.0104,"kind":"link"},{"a":"e_0007","b":"e_0008","s":0.1195,"kind":"link"},{"a":"e_0008","b":"e_0009","s":0.077,"kind":"link"},{"a":"e_0007","b":"e_0009","s":0.0552,"kind":"link"},{"a":"e_0008","b":"e_0010","s":-0.2334,"kind":"link"},{"a":"e_0009","b":"e_0010","s":0.1075,"kind":"link"},{"a":"e_0007","b":"e_0010","s":0.0395,"kind":"link"},{"a":"e_0008","b":"e_0011","s":0.5468,"kind":"link"},{"a":"e_0010","b":"e_0011","s":-0.2925,"kind":"link"},{"a":"e_0009","b":"e_0011","s":0.0552,"kind":"link"},{"a":"e_0010","b":"e_0012","s":0.3384,"kind":"link"},{"a":"e_0008","b":"e_0012","s":0.2047,"kind":"link"},{"a":"e_0011","b":"e_0012","s":0.1021,"kind":"link"},{"a":"e_0009","b":"e_0012","s":0.0283,"kind":"link"},{"a":"e_0012","b":"e_0013","s":0.1075,"kind":"link"},{"a":"e_0011","b":"e_0013","s":0.1052,"kind":"link"},{"a":"e_0013","b":"e_0014","s":0.0552,"kind":"link"},{"a":"e_0014","b":"e_0015","s":0.1075,"kind":"link"},{"a":"e_0013","b":"e_0015","s":0.0395,"kind":"link"},{"a":"e_0014","b":"e_0016","s":0.0552,"kind":"link"},{"a":"e_0015","b":"e_0016","s":0.0388,"kind":"link"},{"a":"e_0013","b":"e_0016","s":0.0203,"kind":"link"},{"a":"e_0016","b":"e_0017","s":-0.3085,"kind":"link"},{"a":"e_0015","b":"e_0017","s":0.1239,"kind":"link"},{"a":"e_0014","b":"e_0017","s":0.0283,"kind":"link"},{"a":"e_0017","b":"e_0018","s":0.4373,"kind":"link"},{"a":"e_0015","b":"e_0018","s":0.4046,"kind":"link"},{"a":"e_0016","b":"e_0018","s":-0.363,"kind":"link"},{"a":"e_0014","b":"e_0018","s":0.0104,"kind":"link"},{"a":"e_0018","b":"e_0019","s":0.4911,"kind":"link"},{"a":"e_0017","b":"e_0019","s":0.0624,"kind":"link"},{"a":"e_0019","b":"e_0020","s":0.0157,"kind":"link"},{"a":"e_0020","b":"e_0021","s":0.0552,"kind":"link"},{"a":"e_0019","b":"e_0021","s":0.0283,"kind":"link"},{"a":"e_0020","b":"e_0022","s":0.5258,"kind":"link"},{"a":"e_0019","b":"e_0022","s":-0.1073,"kind":"link"},{"a":"e_0021","b":"e_0022","s":0.0552,"kind":"link"},{"a":"e_0022","b":"e_0023","s":-0.138,"kind":"link"},{"a":"e_0020","b":"e_0023","s":-0.0404,"kind":"link"},{"a":"e_0021","b":"e_0023","s":0.0203,"kind":"link"},{"a":"e_0022","b":"e_0024","s":0.3414,"kind":"link"},{"a":"e_0020","b":"e_0024","s":0.3329,"kind":"link"},{"a":"e_0023","b":"e_0024","s":-0.2553,"kind":"link"},{"a":"e_0021","b":"e_0024","s":0.0075,"kind":"link"},{"a":"e_0024","b":"e_0025","s":0.0552,"kind":"link"},{"a":"e_0023","b":"e_0025","s":0.0203,"kind":"link"},{"a":"e_0025","b":"e_0026","s":0.0395,"kind":"link"},{"a":"e_0026","b":"e_0027","s":0.018,"kind":"link"},{"a":"e_0025","b":"e_0027","s":0.0145,"kind":"link"},{"a":"e_0027","b":"e_0028","s":0.3893,"kind":"link"},{"a":"e_0026","b":"e_0028","s":0.1232,"kind":"link"},{"a":"e_0025","b":"e_0028","s":0.0054,"kind":"link"},{"a":"e_0018","b":"e_0028","s":0.96,"kind":"skip"},{"a":"e_0019","b":"e_0027","s":0.7947,"kind":"skip"},{"a":"e_0017","b":"e_0028","s":0.5372,"kind":"skip"}],"bridges":[]} };</script>
+<script>/**
+ * dsh-starmap · 意识海渲染引擎（WebGL2，零依赖）
+ *
+ * 这一层只做「画」，不做「算」：节点权重、情绪、时间轴都由页面侧喂进来。
+ * 页面拿到它要的三样东西：
+ *   1. 一帧一帧的画面（自带 rAF 循环）
+ *   2. 每颗星在屏幕上的位置（labels 与拾取都用这一份，不会两边算出偏差）
+ *   3. 交互回调（onPick / onHover / onFrame）
+ *
+ * 为什么重写：旧版是 Canvas2D 手写投影，星与晕都是一次次 createRadialGradient，
+ * 到 600 个节点就只能在 25–30fps 徘徊，而且没法做真泛光（只能叠半透明圆）。
+ * 现在星、尘、边、流都上 GPU，泛光走降采样 + 高斯 ping-pong，
+ * 帧预算基本压在「一次全屏合成」上。
+ *
+ * 用法：
+ *   const engine = StarMapGalaxy.create(canvas, { onFrame, onPick, onHover });
+ *   engine.setData(payload);          // API 返回的那份 JSON
+ *   engine.setTime(Date.now());       // 时间轴游标（ms），权重按幂律衰减现算
+ *
+ * 没有 WebGL2 时返回 null，页面自己降级（不要在这里塞 Canvas2D 兜底，
+ * 两份渲染会越来越难对齐——降级就该是明确的降级，不是第二套实现）。
+ */
+(function (global) {
+  'use strict';
+
+  const VERSION = '0.9.0';
+
+  /* ── 数学 ─────────────────────────────────────────────────────── */
+
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  function perspective(out, fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2);
+    out[0] = f / aspect; out[1] = 0; out[2] = 0; out[3] = 0;
+    out[4] = 0; out[5] = f; out[6] = 0; out[7] = 0;
+    out[8] = 0; out[9] = 0; out[10] = (far + near) / (near - far); out[11] = -1;
+    out[12] = 0; out[13] = 0; out[14] = (2 * far * near) / (near - far); out[15] = 0;
+    return out;
+  }
+
+  function lookAt(out, eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    let zl = Math.hypot(zx, zy, zz) || 1;
+    zx /= zl; zy /= zl; zz /= zl;
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+    let xl = Math.hypot(xx, xy, xz) || 1;
+    xx /= xl; xy /= xl; xz /= xl;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+    out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+    out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+    out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+    out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+    out[15] = 1;
+    return out;
+  }
+
+  function multiply(out, a, b) {
+    for (let c = 0; c < 4; c += 1) {
+      for (let r = 0; r < 4; r += 1) {
+        out[c * 4 + r] =
+          a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+    }
+    return out;
+  }
+
+  /** 情绪色：冷（负）→ 淡紫白（平）→ 暖（正）。深空底色上三段都要能分得开。 */
+  const TONE_STOPS = [
+    [-1.0, 26, 104, 255],
+    [-0.42, 58, 206, 255],
+    [0.0, 186, 194, 255],
+    [0.42, 255, 172, 86],
+    [1.0, 255, 96, 72],
+  ];
+
+  function hashInt(value) {
+    const text = String(value);
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function tone(v) {
+    const t = clamp(Number.isFinite(v) ? v : 0, -1, 1);
+    for (let i = 1; i < TONE_STOPS.length; i += 1) {
+      const b = TONE_STOPS[i];
+      if (t <= b[0] || i === TONE_STOPS.length - 1) {
+        const a = TONE_STOPS[i - 1];
+        const k = clamp((t - a[0]) / (b[0] - a[0] || 1), 0, 1);
+        return [lerp(a[1], b[1], k) / 255, lerp(a[2], b[2], k) / 255, lerp(a[3], b[3], k) / 255];
+      }
+    }
+    return [0.7, 0.77, 1];
+  }
+
+  /* ── 着色器 ───────────────────────────────────────────────────── */
+
+  const VS_QUAD = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner;
+out vec2 vUv;
+
+void main() {
+  vUv = aCorner * 0.5 + 0.5;
+  gl_Position = vec4(aCorner, 0.0, 1.0);
+}`;
+
+  const VS_STAR = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aPos;   // xyz, 半径(px)
+layout(location = 2) in vec4 aCol;   // rgb, 相位
+layout(location = 3) in vec4 aMeta;  // 透明度, 晕扩散, 权重, 选中
+
+uniform mat4 uVP;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uPixel;
+uniform float uDepth;
+
+out vec2 vUv;
+out vec3 vColor;
+out float vAlpha;
+out float vGlow;
+
+void main() {
+  vec4 clip = uVP * vec4(aPos.xyz, 1.0);
+  float breathe = 1.0 + 0.09 * sin(uTime * 1.25 + aCol.w * 6.2831);
+  float grow = 1.0 + aMeta.w * 0.55;
+  float radius = aPos.w * breathe * grow * uPixel;
+  clip.xy += aCorner * (2.0 * radius / uRes) * clip.w;
+  gl_Position = clip;
+  vUv = aCorner;
+  vColor = aCol.rgb;
+  // 深处的星压暗一档：不给深度线索的话 600 颗星会糊成一张平面海报
+  vAlpha = aMeta.x * clamp(1.45 - clip.w * uDepth, 0.34, 1.0);
+  vGlow = aMeta.y;
+}`;
+
+  const FS_STAR = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vColor;
+in float vAlpha;
+in float vGlow;
+out vec4 frag;
+
+void main() {
+  float r = length(vUv);
+  if (r > 1.0) discard;
+  float core = exp(-r * r * 34.0);
+  float halo = exp(-r * 3.4) * (0.10 + vGlow * 0.24);
+  float a = (core * 1.18 + halo) * vAlpha;
+  vec3 col = mix(vColor, vec3(1.0), core * 0.42) * (0.88 + core * 1.30);
+  frag = vec4(col * a, a);
+}`;
+
+  const VS_DUST = `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 aSeed;   // 方向 xyz, 半径
+layout(location = 1) in vec4 aTrait;  // 大小, 相位, 速度, 暖度
+
+uniform mat4 uVP;
+uniform float uTime;
+uniform float uScale;
+uniform float uPixel;
+
+out float vAlpha;
+out vec3 vColor;
+
+void main() {
+  float t = uTime * (0.018 + aTrait.z * 0.026);
+  float c = cos(t);
+  float s = sin(t);
+  vec3 p = aSeed.xyz;
+  vec3 q = vec3(p.x * c - p.z * s, p.y + sin(uTime * 0.3 + aTrait.y * 6.2831) * 2.4, p.x * s + p.z * c);
+  q *= aSeed.w * uScale;
+  vec4 clip = uVP * vec4(q, 1.0);
+  gl_Position = clip;
+  float dist = max(60.0, clip.w);
+  gl_PointSize = clamp(aTrait.x * 420.0 * uPixel / dist, 1.0, 3.0 * uPixel);
+  float twinkle = 0.55 + 0.45 * sin(uTime * 1.6 + aTrait.y * 12.566);
+  vAlpha = (0.11 + 0.27 * twinkle) * clamp(220.0 / dist, 0.12, 1.0);
+  vColor = mix(vec3(0.40, 0.58, 1.0), vec3(1.0, 0.84, 0.62), aTrait.w);
+}`;
+
+  const FS_DUST = `#version 300 es
+precision highp float;
+in float vAlpha;
+in vec3 vColor;
+out vec4 frag;
+
+void main() {
+  vec2 d = gl_PointCoord - 0.5;
+  float r = length(d) * 2.0;
+  if (r > 1.0) discard;
+  float fall = exp(-r * r * 2.6);
+  float a = fall * vAlpha;
+  frag = vec4(vColor * a, a);
+}`;
+
+  const VS_NEBULA = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aInfo;   // xyz, 半径
+layout(location = 2) in vec4 aTint;   // rgb, 相位
+
+uniform mat4 uVP;
+uniform vec2 uRes;
+
+out vec2 vUv;
+out vec3 vColor;
+out float vSeed;
+
+void main() {
+  vec4 clip = uVP * vec4(aInfo.xyz, 1.0);
+  clip.xy += aCorner * (2.0 * aInfo.w / uRes) * clip.w;
+  gl_Position = clip;
+  vUv = aCorner;
+  vColor = aTint.rgb;
+  vSeed = aTint.w;
+}`;
+
+  const FS_NEBULA = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vColor;
+in float vSeed;
+uniform float uTime;
+uniform float uIntensity;
+out vec4 frag;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += amp * noise(p);
+    p *= 2.02;
+    amp *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  float r = length(vUv);
+  if (r > 1.0) discard;
+  float edge = smoothstep(1.0, 0.15, r);
+  vec2 uv = vUv * 1.9 + vec2(vSeed * 10.0, vSeed * 4.0);
+  float cloud = fbm(uv * 1.6 + uTime * 0.02) * 0.7 + fbm(uv * 3.4 - uTime * 0.014) * 0.3;
+  float a = edge * pow(cloud, 2.6) * uIntensity;
+  frag = vec4(vColor * a, a);
+}`;
+
+  const VS_EDGE = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec4 aTint;  // rgb, alpha
+
+uniform mat4 uVP;
+uniform vec2 uRes;
+uniform float uDepth;
+
+out vec3 vColor;
+out float vAlpha;
+
+void main() {
+  gl_Position = uVP * vec4(aPos, 1.0);
+  vColor = aTint.rgb;
+  vAlpha = aTint.w * clamp(1.45 - gl_Position.w * uDepth, 0.10, 1.0);
+}`;
+
+  const FS_EDGE = `#version 300 es
+precision highp float;
+in vec3 vColor;
+in float vAlpha;
+out vec4 frag;
+
+void main() {
+  frag = vec4(vColor * vAlpha, vAlpha);
+}`;
+
+  const VS_PULSE = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aA;
+layout(location = 1) in vec3 aB;
+layout(location = 2) in vec3 aC;
+layout(location = 3) in vec4 aMeta;  // 大小, 相位, 速度, 强度
+
+uniform mat4 uVP;
+uniform float uTime;
+uniform float uPixel;
+
+out float vAlpha;
+out vec3 vColor;
+
+void main() {
+  float t = fract(uTime * (0.10 + aMeta.z * 0.14) + aMeta.y);
+  float it = 1.0 - t;
+  vec3 p = aA * (it * it) + aC * (2.0 * it * t) + aB * (t * t);
+  vec4 clip = uVP * vec4(p, 1.0);
+  gl_Position = clip;
+  float dist = max(60.0, clip.w);
+  gl_PointSize = clamp(aMeta.x * 620.0 * uPixel / dist, 1.0, 4.5 * uPixel);
+  float fade = smoothstep(0.0, 0.10, t) * smoothstep(1.0, 0.90, t);
+  vAlpha = fade * aMeta.w;
+  vColor = mix(vec3(0.62, 0.82, 1.0), vec3(1.0, 0.92, 0.72), clamp(t * 1.3, 0.0, 1.0));
+}`;
+
+  const FS_PULSE = `#version 300 es
+precision highp float;
+in float vAlpha;
+in vec3 vColor;
+out vec4 frag;
+
+void main() {
+  vec2 d = gl_PointCoord - 0.5;
+  float r = length(d) * 2.0;
+  if (r > 1.0) discard;
+  float a = exp(-r * r * 3.2) * vAlpha;
+  frag = vec4(vColor * a, a);
+}`;
+
+  const FS_DOWN = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+uniform float uThreshold;
+out vec4 frag;
+
+void main() {
+  vec3 sum = vec3(0.0);
+  sum += texture(uTex, vUv + uTexel * vec2(-1.0, -1.0)).rgb;
+  sum += texture(uTex, vUv + uTexel * vec2(1.0, -1.0)).rgb;
+  sum += texture(uTex, vUv + uTexel * vec2(-1.0, 1.0)).rgb;
+  sum += texture(uTex, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+  sum *= 0.25;
+  vec3 bright = max(sum - uThreshold, 0.0) * 1.4;
+  frag = vec4(bright, 1.0);
+}`;
+
+  const FS_BLUR = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;      // 像素步长（已带方向）
+out vec4 frag;
+
+void main() {
+  vec3 sum = texture(uTex, vUv).rgb * 0.2270270270;
+  sum += texture(uTex, vUv + uDir * 1.3846153846).rgb * 0.3162162162;
+  sum += texture(uTex, vUv - uDir * 1.3846153846).rgb * 0.3162162162;
+  sum += texture(uTex, vUv + uDir * 3.2307692308).rgb * 0.0702702703;
+  sum += texture(uTex, vUv - uDir * 3.2307692308).rgb * 0.0702702703;
+  frag = vec4(sum, 1.0);
+}`;
+
+  const FS_COMPOSITE = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloomA;
+uniform sampler2D uBloomB;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uExposure;
+uniform float uBloomAmp;
+out vec4 frag;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+void main() {
+  vec3 scene = texture(uScene, vUv).rgb;
+  vec3 bloom = texture(uBloomA, vUv).rgb * 0.85 + texture(uBloomB, vUv).rgb * 0.65;
+  vec3 col = scene + bloom * uBloomAmp;
+
+  // 曝光 + 柔和 tonemap（避免星核叠成纯白一块）
+  col *= uExposure;
+  col = vec3(1.0) - exp(-col * 1.35);
+
+  // 暗角
+  vec2 q = (vUv - 0.5) * vec2(1.0, 0.94);
+  float vig = smoothstep(0.86, 0.22, length(q));
+  col *= mix(0.62, 1.0, vig);
+
+  // 轻微冷调提升 + 颗粒（深空里纯平的暗部会显得脏）
+  col += vec3(0.006, 0.009, 0.020) * (1.0 - vig);
+  float grain = hash(vUv * uRes + uTime * 37.0) - 0.5;
+  col += grain * 0.012;
+
+  frag = vec4(max(col, 0.0), 1.0);
+}`;
+
+  /* ── 程序编译 ─────────────────────────────────────────────────── */
+
+  function compile(gl, type, source) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, source);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh) || '(no log)';
+      gl.deleteShader(sh);
+      throw new Error('shader compile failed: ' + log + '\n---\n' + source.slice(0, 400));
+    }
+    return sh;
+  }
+
+  function program(gl, vsSource, fsSource) {
+    const vs = compile(gl, gl.VERTEX_SHADER, vsSource);
+    const fs = compile(gl, gl.FRAGMENT_SHADER, fsSource);
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(prog) || '(no log)';
+      gl.deleteProgram(prog);
+      throw new Error('program link failed: ' + log);
+    }
+    const uniforms = new Map();
+    const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < count; i += 1) {
+      const info = gl.getActiveUniform(prog, i);
+      if (info) uniforms.set(info.name.replace(/\[0\]$/, ''), gl.getUniformLocation(prog, info.name));
+    }
+    return { prog, u: uniforms };
+  }
+
+  function target(gl, width, height, filter) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { tex, fbo, width, height };
+  }
+
+  function destroyTarget(gl, t) {
+    if (!t) return;
+    gl.deleteTexture(t.tex);
+    gl.deleteFramebuffer(t.fbo);
+  }
+
+  /* ── 引擎 ─────────────────────────────────────────────────────── */
+
+  function create(canvas, options) {
+    const opts = options || {};
+    const gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: true, // 截图（S 键）要能拿到像素
+      powerPreference: 'high-performance',
+    });
+    if (!gl) return null;
+
+    let programs;
+    try {
+      programs = {
+        star: program(gl, VS_STAR, FS_STAR),
+        dust: program(gl, VS_DUST, FS_DUST),
+        nebula: program(gl, VS_NEBULA, FS_NEBULA),
+        edge: program(gl, VS_EDGE, FS_EDGE),
+        pulse: program(gl, VS_PULSE, FS_PULSE),
+        down: program(gl, VS_QUAD, FS_DOWN),
+        blur: program(gl, VS_QUAD, FS_BLUR),
+        composite: program(gl, VS_QUAD, FS_COMPOSITE),
+      };
+    } catch (error) {
+      return { error: String(error && error.message ? error.message : error) };
+    }
+
+    const state = {
+      data: null,
+      nodes: [],
+      edges: [],
+      byId: new Map(),
+      screen: [],
+      selected: null,
+      hovered: null,
+      path: new Set(),
+      pathOrder: [],
+      pure: false,
+      timeCursor: Date.now(),
+      decay: { d: 0.5, tau: 0.5 },
+      mood: [0, 0, 0, 0],
+      fitRadius: 300,
+      dirtyMeta: true,
+      running: true,
+      frames: 0,
+      fps: 0,
+      lastFpsAt: 0,
+      errors: [],
+      tune: { exposure: 1.10, bloomAmp: 0.92, threshold: 0.30, nebula: 0.50 },
+    };
+
+    const cam = {
+      yaw: 0.62,
+      pitch: 0.26,
+      dist: 720,
+      target: [0, 0, 0],
+      vYaw: 0,
+      vPitch: 0,
+      wantDist: 720,
+      auto: false,
+      fly: null,
+      tween: null,
+    };
+
+    /* ── 缓冲 ── */
+
+    const quadVao = gl.createVertexArray();
+    gl.bindVertexArray(quadVao);
+    const quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+
+    const dustVao = gl.createVertexArray();
+    const dustSeed = gl.createBuffer();
+    const dustTrait = gl.createBuffer();
+    const DUST_COUNT = 26000;
+
+    const starVao = gl.createVertexArray();
+    const starPos = gl.createBuffer();
+    const starCol = gl.createBuffer();
+    const starMeta = gl.createBuffer();
+
+    const nebVao = gl.createVertexArray();
+    const nebInfo = gl.createBuffer();
+    const nebTint = gl.createBuffer();
+
+    const edgeVao = gl.createVertexArray();
+    const edgePos = gl.createBuffer();
+    const edgeTint = gl.createBuffer();
+    let edgeVertexCount = 0;
+
+    const pulseVao = gl.createVertexArray();
+    const pulseA = gl.createBuffer();
+    const pulseB = gl.createBuffer();
+    const pulseC = gl.createBuffer();
+    const pulseMeta = gl.createBuffer();
+    let pulseCount = 0;
+
+    let scene = null;
+    let bloomA = null; // half
+    let bloomB = null; // quarter
+    let tmpA = null;
+    let tmpB = null;
+
+    function buildDust() {
+      const seeds = new Float32Array(DUST_COUNT * 4);
+      const traits = new Float32Array(DUST_COUNT * 4);
+      let s = 20240917;
+      const rnd = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      for (let i = 0; i < DUST_COUNT; i += 1) {
+        // 球壳偏心率：中间稀、外层密，中间留给「核」
+        const u = rnd() * 2 - 1;
+        const phi = rnd() * Math.PI * 2;
+        const rxy = Math.sqrt(Math.max(0, 1 - u * u));
+        const shell = 0.55 + Math.pow(rnd(), 0.65) * 1.45;
+        seeds[i * 4] = rxy * Math.cos(phi);
+        seeds[i * 4 + 1] = u;
+        seeds[i * 4 + 2] = rxy * Math.sin(phi);
+        seeds[i * 4 + 3] = shell;
+        traits[i * 4] = 0.6 + rnd() * 1.5;
+        traits[i * 4 + 1] = rnd();
+        traits[i * 4 + 2] = rnd();
+        traits[i * 4 + 3] = rnd() < 0.12 ? 0.55 + rnd() * 0.45 : rnd() * 0.16;
+      }
+      gl.bindVertexArray(dustVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, dustSeed);
+      gl.bufferData(gl.ARRAY_BUFFER, seeds, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, dustTrait);
+      gl.bufferData(gl.ARRAY_BUFFER, traits, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+    }
+
+    function buildNebula() {
+      const count = 5;
+      const info = new Float32Array(count * 4);
+      const tint = new Float32Array(count * 4);
+      const cold = [0.16, 0.30, 0.66];
+      const warm = [0.42, 0.28, 0.16];
+      let s = 7717;
+      const rnd = () => {
+        s = (s * 1103515245 + 12345) >>> 0;
+        return s / 4294967296;
+      };
+      for (let i = 0; i < count; i += 1) {
+        const theta = rnd() * Math.PI * 2;
+        const r = 240 + rnd() * 320;
+        info[i * 4] = Math.cos(theta) * r;
+        info[i * 4 + 1] = (rnd() - 0.5) * 260;
+        info[i * 4 + 2] = Math.sin(theta) * r;
+        info[i * 4 + 3] = 520 + rnd() * 300;
+        const mixv = i === count - 1 ? 1 : rnd() * 0.35;
+        tint[i * 4] = lerp(cold[0], warm[0], mixv);
+        tint[i * 4 + 1] = lerp(cold[1], warm[1], mixv);
+        tint[i * 4 + 2] = lerp(cold[2], warm[2], mixv);
+        tint[i * 4 + 3] = rnd();
+      }
+      gl.bindVertexArray(nebVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, nebInfo);
+      gl.bufferData(gl.ARRAY_BUFFER, info, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(1, 1);
+      gl.bindBuffer(gl.ARRAY_BUFFER, nebTint);
+      gl.bufferData(gl.ARRAY_BUFFER, tint, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(2, 1);
+      gl.bindVertexArray(null);
+      state.nebulaCount = count;
+    }
+
+    /* ── 数据落盘 → GPU ── */
+
+    function setData(payload) {
+      const nodes = Array.isArray(payload && payload.nodes) ? payload.nodes : [];
+      const edges = Array.isArray(payload && payload.edges) ? payload.edges : [];
+      state.data = payload || null;
+      state.nodes = nodes.map((n) => ({
+        id: n.id,
+        text: n.text || '',
+        p: [Number(n.p && n.p.x) || 0, Number(n.p && n.p.y) || 0, Number(n.p && n.p.z) || 0],
+        w0: Number(n.w0 ?? n.w ?? 1),
+        w: Number(n.w ?? 1),
+        t0: Number(n.t0) || Date.now(),
+        spread: clamp(Number(n.spread) || 0, 0, 2.5),
+        glow: Array.isArray(n.glow) ? n.glow : [0, 0, 0, 0],
+        cluster: n.cluster,
+        level: n.level,
+        recalls: Number(n.recalls) || 0,
+        rgb: tone(Array.isArray(n.glow) ? n.glow[0] : 0),
+        radius: 7.2 + clamp(Number(n.w ?? 1), 0.05, 1.6) * 15.4,
+        jitter: 0.93 + ((hashInt(n.id) % 1000) / 1000) * 0.17,
+        alpha: 1,
+      }));
+      state.byId = new Map(state.nodes.map((n) => [n.id, n]));
+      state.decay = (payload && payload.stats && payload.stats.decay) || state.decay;
+      state.mood = (payload && payload.stats && payload.stats.mood) || [0, 0, 0, 0];
+      state.selected = null;
+      state.path = new Set();
+      state.pathOrder = [];
+
+      // 自动取景：布局半径随视图变化（3 个节点 vs 600 个节点）
+      let cx = 0, cy = 0, cz = 0;
+      for (const n of state.nodes) { cx += n.p[0]; cy += n.p[1]; cz += n.p[2]; }
+      const count = Math.max(1, state.nodes.length);
+      cx /= count; cy /= count; cz /= count;
+      let maxR = 0;
+      for (const n of state.nodes) {
+        n.p[0] -= cx; n.p[1] -= cy; n.p[2] -= cz;
+        maxR = Math.max(maxR, Math.hypot(n.p[0], n.p[1], n.p[2]));
+      }
+      state.fitRadius = Math.max(90, maxR);
+      cam.target = [0, 0, 0];
+      cam.dist = state.fitRadius * 2.15 + 140;
+      cam.wantDist = cam.dist;
+      cam.yaw = 0.62;
+      cam.pitch = 0.26;
+      cam.vYaw = 0;
+      cam.vPitch = 0;
+      cam.fly = null;
+      cam.tween = null;
+
+      // 星：实例化四边形
+      const n = state.nodes.length;
+      const pos = new Float32Array(Math.max(1, n) * 4);
+      const col = new Float32Array(Math.max(1, n) * 4);
+      const meta = new Float32Array(Math.max(1, n) * 4);
+      if (n > 0) {
+        for (let i = 0; i < n; i += 1) {
+          const node = state.nodes[i];
+          pos[i * 4] = node.p[0];
+          pos[i * 4 + 1] = node.p[1];
+          pos[i * 4 + 2] = node.p[2];
+          pos[i * 4 + 3] = node.radius;
+          col[i * 4] = node.rgb[0];
+          col[i * 4 + 1] = node.rgb[1];
+          col[i * 4 + 2] = node.rgb[2];
+          col[i * 4 + 3] = (i * 0.6180339887) % 1;
+          meta[i * 4] = 1;
+          meta[i * 4 + 1] = node.spread;
+          meta[i * 4 + 2] = node.w;
+          meta[i * 4 + 3] = 0;
+        }
+        gl.bindVertexArray(starVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, starPos);
+        gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+        gl.vertexAttribDivisor(1, 1);
+        gl.bindBuffer(gl.ARRAY_BUFFER, starCol);
+        gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+        gl.vertexAttribDivisor(2, 1);
+        gl.bindBuffer(gl.ARRAY_BUFFER, starMeta);
+        gl.bufferData(gl.ARRAY_BUFFER, meta, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+        gl.vertexAttribDivisor(3, 1);
+        gl.bindVertexArray(null);
+      }
+      state.background = { pos, col, meta };
+
+      // 边：烘成微微弯曲的多段线（直边在 3D 里像蜘蛛网，弯一点才像神经）
+      const SEG = 7;
+      const curves = [];
+      let seed = 91;
+      const rnd = () => {
+        seed = (seed * 22695477 + 1) >>> 0;
+        return seed / 4294967296;
+      };
+      for (const edge of edges) {
+        const a = state.byId.get(edge.a);
+        const b = state.byId.get(edge.b);
+        if (!a || !b) continue;
+        const dx = b.p[0] - a.p[0];
+        const dy = b.p[1] - a.p[1];
+        const dz = b.p[2] - a.p[2];
+        const len = Math.max(1, Math.hypot(dx, dy, dz));
+        const ux = dx / len, uy = dy / len, uz = dz / len;
+        const refy = Math.abs(uy) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        let px = uy * refy[2] - uz * refy[1];
+        let py = uz * refy[0] - ux * refy[2];
+        let pz = ux * refy[1] - uy * refy[0];
+        const pl = Math.hypot(px, py, pz) || 1;
+        px /= pl; py /= pl; pz /= pl;
+        const bend = (rnd() - 0.5) * Math.min(len * 0.42, 70);
+        const cx2 = (a.p[0] + b.p[0]) / 2 + px * bend;
+        const cy2 = (a.p[1] + b.p[1]) / 2 + py * bend;
+        const cz2 = (a.p[2] + b.p[2]) / 2 + pz * bend;
+        curves.push([edge.a, edge.b, [cx2, cy2, cz2], Math.abs(edge.s ?? 0), Number(edge.s ?? 0), edge.kind ?? 'link']);
+      }
+
+      // 顶点流：每条边烘 SEG 段折线，两两成 LINE
+      const edgePosArr = new Float32Array((edges.length * SEG * 2) * 3);
+      const edgeTintArr = new Float32Array((edges.length * SEG * 2) * 4);
+      let k = 0;
+      for (const curve of curves) {
+        const a = state.byId.get(curve[0]);
+        const b = state.byId.get(curve[1]);
+        const control = curve[2];
+        const strength = curve[3];
+        const s = curve[4];
+        const kind = curve[5];
+        const base = kind === 'skip' ? [0.58, 0.42, 1.0] : s >= 0 ? [0.34, 0.58, 1.0] : [1.0, 0.42, 0.44];
+        const alpha = clamp(0.012 + strength * 0.10, 0.008, 0.13);
+        for (let i = 0; i < SEG; i += 1) {
+          const t0 = i / SEG;
+          const t1 = (i + 1) / SEG;
+          for (const t of [t0, t1]) {
+            const it = 1 - t;
+            edgePosArr[k * 3] = a.p[0] * it * it + control[0] * 2 * it * t + b.p[0] * t * t;
+            edgePosArr[k * 3 + 1] = a.p[1] * it * it + control[1] * 2 * it * t + b.p[1] * t * t;
+            edgePosArr[k * 3 + 2] = a.p[2] * it * it + control[2] * 2 * it * t + b.p[2] * t * t;
+            const taper = Math.sin(Math.PI * t) * 0.55 + 0.45;
+            edgeTintArr[k * 4] = base[0];
+            edgeTintArr[k * 4 + 1] = base[1];
+            edgeTintArr[k * 4 + 2] = base[2];
+            edgeTintArr[k * 4 + 3] = alpha * taper;
+            k += 1;
+          }
+        }
+
+      }
+      edgeVertexCount = k;
+      gl.bindVertexArray(edgeVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, edgePos);
+      gl.bufferData(gl.ARRAY_BUFFER, edgePosArr.subarray(0, k * 3), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, edgeTint);
+      gl.bufferData(gl.ARRAY_BUFFER, edgeTintArr.subarray(0, k * 4), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+
+      // 流光：只有够强的边才跑粒子，否则满地乱窜像故障
+      const pulses = curves.filter((c) => c[3] > 0.18);
+      pulseCount = pulses.length;
+      if (pulseCount > 0) {
+        const A = new Float32Array(pulseCount * 3);
+        const B = new Float32Array(pulseCount * 3);
+        const C = new Float32Array(pulseCount * 3);
+        const M = new Float32Array(pulseCount * 4);
+        pulses.forEach((curve, i) => {
+          const a = state.byId.get(curve[0]);
+          const b = state.byId.get(curve[1]);
+          A[i * 3] = a.p[0]; A[i * 3 + 1] = a.p[1]; A[i * 3 + 2] = a.p[2];
+          B[i * 3] = b.p[0]; B[i * 3 + 1] = b.p[1]; B[i * 3 + 2] = b.p[2];
+          C[i * 3] = curve[2][0]; C[i * 3 + 1] = curve[2][1]; C[i * 3 + 2] = curve[2][2];
+          M[i * 4] = 1.0 + curve[3] * 1.6;
+          M[i * 4 + 1] = (i * 0.6180339887) % 1;
+          M[i * 4 + 2] = curve[3];
+          M[i * 4 + 3] = clamp(0.10 + curve[3] * 0.28, 0.07, 0.48);
+        });
+        gl.bindVertexArray(pulseVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pulseA);
+        gl.bufferData(gl.ARRAY_BUFFER, A, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pulseB);
+        gl.bufferData(gl.ARRAY_BUFFER, B, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pulseC);
+        gl.bufferData(gl.ARRAY_BUFFER, C, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pulseMeta);
+        gl.bufferData(gl.ARRAY_BUFFER, M, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+        gl.bindVertexArray(null);
+      }
+
+      state.dirtyMeta = true;
+      recomputeWeights();
+      return state;
+    }
+
+    /** 时间轴：w(t) = w0 · (1 + age/τ)^-d，和 lib/graph.js 里那条一模一样。 */
+    function weightAt(node, nowMs) {
+      const ageDays = Math.max(0, (nowMs - node.t0) / 86400000);
+      const tau = Math.max(0.05, state.decay.tau || 0.5);
+      const d = state.decay.d || 0.5;
+      return node.w0 * Math.pow(1 + ageDays / tau, -d);
+    }
+
+    let metaBuf = null;
+    function recomputeWeights() {
+      const n = state.nodes.length;
+      if (!n) return;
+      if (!state.background) return;
+      if (!metaBuf || metaBuf.length !== n * 4) metaBuf = new Float32Array(n * 4);
+      const now = state.timeCursor;
+      let sum = 0;
+      for (let i = 0; i < n; i += 1) {
+        const node = state.nodes[i];
+        node.w = weightAt(node, now);
+        sum += node.w;
+        const isSel = state.selected === node.id;
+        const isPath = state.path.has(node.id);
+        const dim = state.pathOrder.length > 1 && !isPath && !isSel;
+        const ageDays = Math.max(0, (now - node.t0) / 86400000);
+        const recency = clamp(1.06 - ageDays / 46, 0.56, 1.06);
+        const alpha = dim ? 0.20 : recency * (0.82 + Math.min(0.16, node.w * 0.16));
+        metaBuf[i * 4] = alpha;
+        metaBuf[i * 4 + 1] = node.spread;
+        metaBuf[i * 4 + 2] = node.w;
+        metaBuf[i * 4 + 3] = (isSel ? 1 : 0) + (isPath ? 0.4 : 0);
+        node.radius = (7.2 + clamp(node.w, 0.05, 1.6) * 15.4) * (node.jitter || 1);
+      }
+      state.meanW = sum / n;
+      gl.bindBuffer(gl.ARRAY_BUFFER, starMeta);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, metaBuf);
+      // 半径在 pos 缓冲里，权重变了要同步
+      const posBuf = state.background.pos;
+      for (let i = 0; i < n; i += 1) {
+        posBuf[i * 4 + 3] = state.nodes[i].radius;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, starPos);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, posBuf);
+      state.dirtyMeta = false;
+    }
+
+    /* ── 相机 ── */
+
+    const viewMat = new Float32Array(16);
+    const projMat = new Float32Array(16);
+    const vpMat = new Float32Array(16);
+
+    function cameraEye() {
+      const cp = Math.cos(cam.pitch);
+      return [
+        cam.target[0] + cam.dist * cp * Math.cos(cam.yaw),
+        cam.target[1] + cam.dist * Math.sin(cam.pitch),
+        cam.target[2] + cam.dist * cp * Math.sin(cam.yaw),
+      ];
+    }
+
+    function fastPick(x, y) {
+      let best = null;
+      let bestScore = Infinity;
+      for (const s of state.screen) {
+        if (!s.visible) continue;
+        const dx = s.x - x;
+        const dy = s.y - y;
+        const dist = Math.hypot(dx, dy);
+        const limit = Math.max(12, s.r + 8);
+        if (dist > limit) continue;
+        const score = dist / limit + s.depth * 0.00002;
+        if (score < bestScore) {
+          bestScore = score;
+          best = s;
+        }
+      }
+      return best;
+    }
+
+    /* ── 交互 ── */
+
+    const drag = { active: false, button: 0, x: 0, y: 0, moved: 0 };
+    let lastPointer = { x: 0, y: 0 };
+    let pinch = null;
+
+    function localPoint(event) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    }
+
+    function onPointerDown(event) {
+      if (event.button === 0) {
+        const p = localPoint(event);
+        drag.active = true;
+        drag.button = 0;
+        drag.x = p.x;
+        drag.y = p.y;
+        drag.moved = 0;
+        cam.fly = null;
+        cam.tween = null;
+        canvas.setPointerCapture?.(event.pointerId);
+      } else if (event.button === 1 || event.button === 2) {
+        drag.active = true;
+        drag.button = 1;
+        const p = localPoint(event);
+        drag.x = p.x;
+        drag.y = p.y;
+        drag.moved = 0;
+      }
+    }
+
+    function panBy(dx, dy) {
+      const eye = cameraEye();
+      const fx0 = cam.target[0] - eye[0];
+      const fy0 = cam.target[1] - eye[1];
+      const fz0 = cam.target[2] - eye[2];
+      const fl = Math.hypot(fx0, fy0, fz0) || 1;
+      const fx = fx0 / fl;
+      const fy = fy0 / fl;
+      const fz = fz0 / fl;
+
+      // right = normalize(cross(forward, worldUp))；forward 竖直向上时退化，直接给 (1,0,0)
+      let rx = -fz;
+      let ry = 0;
+      let rz = fx;
+      const rl = Math.hypot(rx, ry, rz);
+      if (rl < 1e-4) {
+        rx = 1;
+        rz = 0;
+      } else {
+        rx /= rl;
+        rz /= rl;
+      }
+      // up = cross(right, forward)
+      const ux = ry * fz - rz * fy;
+      const uy = rz * fx - rx * fz;
+      const uz = rx * fy - ry * fx;
+
+      const k = cam.dist * 0.0016;
+      cam.target[0] += (-dx * rx + dy * ux) * k;
+      cam.target[1] += (-dx * ry + dy * uy) * k;
+      cam.target[2] += (-dx * rz + dy * uz) * k;
+    }
+
+    function onPointerMove(event) {
+      const p = localPoint(event);
+      lastPointer = p;
+      if (!drag.active) {
+        if (state.nodes.length) {
+          const hit = fastPick(p.x, p.y);
+          const id = hit ? hit.id : null;
+          if (id !== state.hovered) {
+            state.hovered = id;
+            canvas.style.cursor = id ? 'pointer' : 'grab';
+            if (opts.onHover) opts.onHover(id, hit ? { x: hit.x, y: hit.y } : null);
+          }
+        }
+        return;
+      }
+      const dx = p.x - drag.x;
+      const dy = p.y - drag.y;
+      drag.moved += Math.abs(dx) + Math.abs(dy);
+      if (drag.button === 0) {
+        cam.yaw += dx * 0.0062;
+        cam.pitch = clamp(cam.pitch + dy * 0.0052, -1.35, 1.35);
+        cam.vYaw = dx * 0.0062;
+        cam.vPitch = dy * 0.0052;
+      } else {
+        panBy(dx, dy);
+      }
+      drag.x = p.x;
+      drag.y = p.y;
+    }
+
+    function onPointerUp(event) {
+      if (!drag.active) return;
+      const moved = drag.moved;
+      const wasLeft = drag.button === 0;
+      drag.active = false;
+      canvas.releasePointerCapture?.(event.pointerId);
+      if (wasLeft && moved < 6) {
+        const p = localPoint(event);
+        const hit = fastPick(p.x, p.y);
+        select(hit ? hit.id : null, hit);
+      }
+    }
+
+    function onWheel(event) {
+      event.preventDefault();
+      cam.fly = null;
+      cam.wantDist = clamp(cam.wantDist * Math.exp(event.deltaY * 0.0011), 120, 3200);
+    }
+
+    function onDblClick(event) {
+      const p = localPoint(event);
+      const hit = fastPick(p.x, p.y);
+      if (hit) flyTo(hit.id);
+      else resetView();
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('dblclick', onDblClick);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    function select(id, hit) {
+      state.selected = id;
+      recomputeWeights();
+      if (opts.onPick) opts.onPick(id, hit ? { x: hit.x, y: hit.y } : null);
+    }
+
+    function flyTo(id) {
+      const node = state.byId.get(id);
+      if (!node) return;
+      cam.tween = {
+        t: 0,
+        from: {
+          yaw: cam.yaw,
+          pitch: cam.pitch,
+          dist: cam.dist,
+          target: cam.target.slice(),
+        },
+        to: {
+          yaw: cam.yaw,
+          pitch: clamp(cam.pitch, -0.9, 0.9),
+          dist: Math.max(180, state.fitRadius * 0.55),
+          target: node.p.slice(),
+        },
+        dur: 900,
+      };
+    }
+
+    function resetView() {
+      cam.tween = {
+        t: 0,
+        from: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.slice() },
+        to: { yaw: 0.62, pitch: 0.26, dist: state.fitRadius * 2.15 + 140, target: [0, 0, 0] },
+        dur: 700,
+      };
+      cam.wantDist = state.fitRadius * 2.15 + 140;
+      cam.vYaw = 0;
+      cam.vPitch = 0;
+    }
+
+    /* ── 尺寸 ── */
+
+    let dpr = 1;
+    let cw = 1;
+    let ch = 1;
+    let deviceW = 1;
+    let deviceH = 1;
+
+    function resize() {
+      dpr = Math.min(2, global.devicePixelRatio || 1);
+      cw = Math.max(1, canvas.clientWidth);
+      ch = Math.max(1, canvas.clientHeight);
+      deviceW = Math.max(1, Math.round(cw * dpr));
+      deviceH = Math.max(1, Math.round(ch * dpr));
+      if (canvas.width !== deviceW || canvas.height !== deviceH) {
+        canvas.width = deviceW;
+        canvas.height = deviceH;
+      }
+      destroyTarget(gl, scene); destroyTarget(gl, bloomA); destroyTarget(gl, bloomB);
+      destroyTarget(gl, tmpA); destroyTarget(gl, tmpB);
+      const half = Math.max(1, Math.round(deviceW / 2));
+      const halfH = Math.max(1, Math.round(deviceH / 2));
+      scene = target(gl, deviceW, deviceH, gl.LINEAR);
+      bloomA = target(gl, half, halfH, gl.LINEAR);
+      tmpA = target(gl, half, halfH, gl.LINEAR);
+      const quarter = Math.max(1, Math.round(deviceW / 4));
+      const quarterH = Math.max(1, Math.round(deviceH / 4));
+      bloomB = target(gl, quarter, quarterH, gl.LINEAR);
+      tmpB = target(gl, quarter, quarterH, gl.LINEAR);
+    }
+
+    const resizer = new ResizeObserver(() => resize());
+    resizer.observe(canvas);
+    resize();
+    buildDust();
+    buildNebula();
+
+    /* ── 绘制 ── */
+
+    function bindProgram(p, uniforms) {
+      gl.useProgram(p.prog);
+      for (const [name, value] of Object.entries(uniforms)) {
+        const loc = p.u.get(name);
+        if (!loc) continue;
+        if (typeof value === 'number') gl.uniform1f(loc, value);
+        else if (value.length === 2) gl.uniform2fv(loc, value);
+        else if (value.length === 3) gl.uniform3fv(loc, value);
+        else if (value.length === 4) gl.uniform4fv(loc, value);
+        else if (value.length === 16) gl.uniformMatrix4fv(loc, false, value);
+      }
+    }
+
+    let startTime = performance.now();
+
+    function drawScene(time) {
+      const eye = cameraEye();
+      lookAt(viewMat, eye, cam.target, [0, 1, 0]);
+      perspective(projMat, (52 * Math.PI) / 180, cw / Math.max(1, ch), 5, 9000);
+      multiply(vpMat, projMat, viewMat);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fbo);
+      gl.viewport(0, 0, scene.width, scene.height);
+      gl.clearColor(0.012, 0.017, 0.038, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+
+      const res = [deviceW, deviceH];
+      const pureFade = state.pure ? 0.45 : 1;
+
+      // 星云
+      gl.useProgram(programs.nebula.prog);
+      gl.uniformMatrix4fv(programs.nebula.u.get('uVP'), false, vpMat);
+      gl.uniform2fv(programs.nebula.u.get('uRes'), res);
+      gl.uniform1f(programs.nebula.u.get('uTime'), time);
+      gl.uniform1f(programs.nebula.u.get('uIntensity'), state.tune.nebula * pureFade);
+      gl.bindVertexArray(nebVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, state.nebulaCount || 0);
+
+      // 尘
+      gl.useProgram(programs.dust.prog);
+      gl.uniformMatrix4fv(programs.dust.u.get('uVP'), false, vpMat);
+      gl.uniform1f(programs.dust.u.get('uTime'), time);
+      gl.uniform1f(programs.dust.u.get('uScale'), state.fitRadius * 1.55);
+      gl.uniform1f(programs.dust.u.get('uPixel'), dpr);
+      gl.bindVertexArray(dustVao);
+      gl.drawArrays(gl.POINTS, 0, DUST_COUNT);
+
+      // 边
+      if (edgeVertexCount > 0) {
+        gl.useProgram(programs.edge.prog);
+        gl.uniformMatrix4fv(programs.edge.u.get('uVP'), false, vpMat);
+        gl.uniform2fv(programs.edge.u.get('uRes'), res);
+        gl.uniform1f(programs.edge.u.get('uDepth'), 1 / (state.fitRadius * 3.4));
+        gl.bindVertexArray(edgeVao);
+        gl.drawArrays(gl.LINES, 0, edgeVertexCount);
+      }
+
+      // 流光
+      if (pulseCount > 0) {
+        gl.useProgram(programs.pulse.prog);
+        gl.uniformMatrix4fv(programs.pulse.u.get('uVP'), false, vpMat);
+        gl.uniform1f(programs.pulse.u.get('uTime'), time);
+        gl.uniform1f(programs.pulse.u.get('uPixel'), dpr);
+        gl.bindVertexArray(pulseVao);
+        gl.drawArrays(gl.POINTS, 0, pulseCount);
+      }
+
+      // 星
+      if (state.nodes.length > 0) {
+        gl.useProgram(programs.star.prog);
+        gl.uniformMatrix4fv(programs.star.u.get('uVP'), false, vpMat);
+        gl.uniform2fv(programs.star.u.get('uRes'), res);
+        gl.uniform1f(programs.star.u.get('uTime'), time);
+        gl.uniform1f(programs.star.u.get('uPixel'), dpr);
+        gl.uniform1f(programs.star.u.get('uDepth'), 1 / (state.fitRadius * 3.4));
+        gl.bindVertexArray(starVao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, state.nodes.length);
+      }
+
+      gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    function postProcess(time) {
+      // 亮部下采样
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+      gl.viewport(0, 0, bloomA.width, bloomA.height);
+      gl.disable(gl.BLEND);
+      gl.useProgram(programs.down.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, scene.tex);
+      gl.uniform1i(programs.down.u.get('uTex'), 0);
+      gl.uniform2fv(programs.down.u.get('uTexel'), [1 / scene.width, 1 / scene.height]);
+      gl.uniform1f(programs.down.u.get('uThreshold'), state.tune.threshold);
+      gl.bindVertexArray(quadVao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // 半分辨率两趟高斯
+      blurPass(bloomA, tmpA, [1 / bloomA.width, 0]);
+      blurPass(tmpA, bloomA, [0, 1 / bloomA.height]);
+
+      // 四分之一分辨率
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
+      gl.viewport(0, 0, bloomB.width, bloomB.height);
+      gl.useProgram(programs.down.prog);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+      gl.uniform1i(programs.down.u.get('uTex'), 0);
+      gl.uniform2fv(programs.down.u.get('uTexel'), [1 / bloomA.width, 1 / bloomA.height]);
+      gl.uniform1f(programs.down.u.get('uThreshold'), 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      blurPass(bloomB, tmpB, [1 / bloomB.width, 0]);
+      blurPass(tmpB, bloomB, [0, 1 / bloomB.height]);
+
+      // 合成
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, deviceW, deviceH);
+      gl.useProgram(programs.composite.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, scene.tex);
+      gl.uniform1i(programs.composite.u.get('uScene'), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+      gl.uniform1i(programs.composite.u.get('uBloomA'), 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
+      gl.uniform1i(programs.composite.u.get('uBloomB'), 2);
+      gl.uniform2fv(programs.composite.u.get('uRes'), [deviceW, deviceH]);
+      gl.uniform1f(programs.composite.u.get('uTime'), time);
+      gl.uniform1f(programs.composite.u.get('uExposure'), state.tune.exposure * (state.pure ? 0.92 : 1));
+      gl.uniform1f(programs.composite.u.get('uBloomAmp'), state.tune.bloomAmp * (state.pure ? 0.72 : 1));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindVertexArray(null);
+    }
+
+    function blurPass(from, to, dir) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
+      gl.viewport(0, 0, to.width, to.height);
+      gl.useProgram(programs.blur.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, from.tex);
+      gl.uniform1i(programs.blur.u.get('uTex'), 0);
+      gl.uniform2fv(programs.blur.u.get('uDir'), dir);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    /* ── 屏幕坐标表（labels / 拾取共用） ── */
+
+    function updateScreen() {
+      state.screen.length = 0;
+      const n = state.nodes.length;
+      for (let i = 0; i < n; i += 1) {
+        const node = state.nodes[i];
+        const p = node.p;
+        const cx = vpMat[0] * p[0] + vpMat[4] * p[1] + vpMat[8] * p[2] + vpMat[12];
+        const cy = vpMat[1] * p[0] + vpMat[5] * p[1] + vpMat[9] * p[2] + vpMat[13];
+        const cz = vpMat[2] * p[0] + vpMat[6] * p[1] + vpMat[10] * p[2] + vpMat[14];
+        const cwc = vpMat[3] * p[0] + vpMat[7] * p[1] + vpMat[11] * p[2] + vpMat[15];
+        const behind = cwc <= 1;
+        const inv = behind ? 1 : 1 / cwc;
+        const sx = (cx * inv * 0.5 + 0.5) * cw;
+        const sy = (1 - (cy * inv * 0.5 + 0.5)) * ch;
+        const persp = behind ? 0 : clamp(820 / Math.max(60, cwc), 0.35, 2.6);
+        const visible = !behind && sx > -120 && sx < cw + 120 && sy > -120 && sy < ch + 120;
+        state.screen.push({
+          id: node.id,
+          node,
+          x: sx,
+          y: sy,
+          k: persp,
+          depth: cwc,
+          r: node.radius * persp,
+          visible,
+        });
+      }
+    }
+
+    /* ── 主循环 ── */
+
+    let last = performance.now();
+    let simTime = 0;
+
+    function frame(now) {
+      if (!state.running) return;
+      const dt = Math.min(64, now - last);
+      last = now;
+      simTime = (now - startTime) / 1000;
+
+      // 相机缓动
+      if (cam.tween) {
+        cam.tween.t += dt;
+        const k = clamp(cam.tween.t / cam.tween.dur, 0, 1);
+        const e = easeInOut(k);
+        cam.yaw = lerp(cam.tween.from.yaw, cam.tween.to.yaw, e);
+        cam.pitch = lerp(cam.tween.from.pitch, cam.tween.to.pitch, e);
+        cam.dist = lerp(cam.tween.from.dist, cam.tween.to.dist, e);
+        cam.target[0] = lerp(cam.tween.from.target[0], cam.tween.to.target[0], e);
+        cam.target[1] = lerp(cam.tween.from.target[1], cam.tween.to.target[1], e);
+        cam.target[2] = lerp(cam.tween.from.target[2], cam.tween.to.target[2], e);
+        if (k >= 1) {
+          cam.wantDist = cam.dist;
+          cam.tween = null;
+        }
+      } else {
+        if (!drag.active && (Math.abs(cam.vYaw) > 0.00002 || Math.abs(cam.vPitch) > 0.00002)) {
+          cam.yaw += cam.vYaw;
+          cam.pitch = clamp(cam.pitch + cam.vPitch, -1.35, 1.35);
+          cam.vYaw *= 0.93;
+          cam.vPitch *= 0.93;
+        }
+        if (cam.auto) cam.yaw += dt * 0.00012;
+        cam.dist += (cam.wantDist - cam.dist) * Math.min(1, dt * 0.012);
+      }
+
+      if (state.dirtyMeta) recomputeWeights();
+
+      drawScene(simTime);
+      postProcess(simTime);
+      updateScreen();
+
+      state.frames += 1;
+      if (now - state.lastFpsAt > 500) {
+        state.fps = Math.round((state.frames * 1000) / (now - state.lastFpsAt));
+        state.frames = 0;
+        state.lastFpsAt = now;
+      }
+      if (opts.onFrame) {
+        opts.onFrame({
+          screen: state.screen,
+          width: cw,
+          height: ch,
+          time: simTime,
+          fps: state.fps,
+          selected: state.selected,
+          hovered: state.hovered,
+        });
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    /* ── 对外 API ── */
+
+    return {
+      version: VERSION,
+      setData,
+      setTime(ms) {
+        state.timeCursor = Number(ms) || Date.now();
+        state.dirtyMeta = true;
+      },
+      setFocus(id) {
+        state.selected = id || null;
+        state.dirtyMeta = true;
+      },
+      setPath(ids) {
+        state.pathOrder = Array.isArray(ids) ? ids.slice() : [];
+        state.path = new Set(state.pathOrder);
+        state.dirtyMeta = true;
+      },
+      setPure(v) {
+        state.pure = Boolean(v);
+      },
+      setAuto(v) {
+        cam.auto = Boolean(v);
+      },
+      /** 视觉参数微调（深空这层靠肉眼调，留个不用重开页面的旋钮） */
+      tune(patch) {
+        Object.assign(state.tune, patch || {});
+        return { ...state.tune };
+      },
+      flyTo,
+      resetView,
+      select,
+      project(id) {
+        const row = state.screen.find((s) => s.id === id);
+        return row ? { x: row.x, y: row.y, k: row.k, visible: row.visible } : null;
+      },
+      stats() {
+        return {
+          fps: state.fps,
+          stars: state.nodes.length,
+          edges: edgeVertexCount / 2,
+          pulses: pulseCount,
+          dust: DUST_COUNT,
+          fitRadius: Math.round(state.fitRadius),
+          gl: gl.getParameter(gl.VERSION),
+        };
+      },
+      paused(v) {
+        state.running = !v;
+        if (!v) requestAnimationFrame(frame);
+      },
+      dispose() {
+        state.running = false;
+        resizer.disconnect();
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('pointermove', onPointerMove);
+        canvas.removeEventListener('pointerup', onPointerUp);
+        canvas.removeEventListener('pointercancel', onPointerUp);
+        canvas.removeEventListener('wheel', onWheel);
+        canvas.removeEventListener('dblclick', onDblClick);
+        destroyTarget(gl, scene); destroyTarget(gl, bloomA); destroyTarget(gl, bloomB);
+        destroyTarget(gl, tmpA); destroyTarget(gl, tmpB);
+      },
+    };
+  }
+
+  global.StarMapGalaxy = { create, version: VERSION };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>/**
+ * dsh-starmap · 意识海页面应用层（浏览器侧，vanilla JS）
+ *
+ * 这里只管三件事：
+ *   1. 从路由/内联数据拿到一份星图，喂给 StarMapGalaxy 引擎
+ *   2. 把引擎每帧算好的屏幕坐标画成标签、光环、路径（叠在 GL 画布上一层 2D 画布）
+ *   3. HUD 的交互：视图切换、时间轴、信息卡、纯净模式、存图
+ *
+ * 为什么标签不用 DOM：600 颗星逐个改 transform 会让合成器排队，
+ * 而标签本身是「跟着星星走的一次性文字」，2D 画布画完就丢，更便宜也更好做碰撞规避。
+ */
+(function () {
+  'use strict';
+
+  var BOOT = window.__STARMAP_BOOT__ || {};
+  window.addEventListener('error', function (event) {
+    window.__starmapError = String((event && event.message) || 'unknown error');
+  });
+  var $ = function (id) {
+    return document.getElementById(id);
+  };
+  var clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+  var state = {
+    live: BOOT.live || null,
+    view: BOOT.view || 'global',
+    data: BOOT.data || null,
+    engine: null,
+    byId: Object.create(null),
+    adjacency: Object.create(null),
+    selected: null,
+    hovered: null,
+    firstPick: null,
+    path: [],
+    nowMs: Date.now(),
+    span: { min: Date.now() - 86400000 * 30, max: Date.now() },
+    pure: false,
+    labels: true,
+    auto: false,
+    width: 1,
+    height: 1,
+    dpr: 1,
+    fps: 0,
+    frameTick: 0,
+    labelCache: new Map()
+  };
+
+  /* ── 颜色与文字 ─────────────────────────────────────────────── */
+
+  function tone(v) {
+    var t = clamp(Number(v) || 0, -1, 1);
+    var stops = [
+      [-1, 34, 86, 255],
+      [-0.45, 78, 176, 255],
+      [0, 178, 196, 255],
+      [0.45, 255, 186, 104],
+      [1, 255, 116, 78]
+    ];
+    for (var i = 1; i < stops.length; i += 1) {
+      var b = stops[i];
+      if (t <= b[0] || i === stops.length - 1) {
+        var a = stops[i - 1];
+        var k = clamp((t - a[0]) / (b[0] - a[0] || 1), 0, 1);
+        return [
+          Math.round(a[1] + (b[1] - a[1]) * k),
+          Math.round(a[2] + (b[2] - a[2]) * k),
+          Math.round(a[3] + (b[3] - a[3]) * k)
+        ];
+      }
+    }
+    return [178, 196, 255];
+  }
+
+  function weatherOf(mood) {
+    var v = (mood && mood[0]) || 0;
+    var a = (mood && mood[1]) || 0;
+    if (v < -0.12 && a > 0.25) return { kind: 'rain', label: '细雨', sub: '压抑又紧绷' };
+    if (v > 0.12 && a > 0.25) return { kind: 'rise', label: '上浮', sub: '兴奋、想动' };
+    if (v < -0.12) return { kind: 'sink', label: '缓沉', sub: '低落、安静' };
+    if (v > 0.12) return { kind: 'bloom', label: '微光', sub: '松弛的愉快' };
+    return { kind: 'orbit', label: '漂浮', sub: '没什么波动' };
+  }
+
+  function fogOf(node) {
+    if ((node.recalls || 0) > 0) return 0;
+    return 0.5 + 0.25 * (1 - Math.min(1, node.w || 0));
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function num(v, digits) {
+    var n = Number(v) || 0;
+    return n.toFixed(digits == null ? 2 : digits);
+  }
+
+  function pad(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function fmtDate(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function shortDate(ms) {
+    var d = new Date(ms);
+    return pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  /* ── 画布 ───────────────────────────────────────────────────── */
+
+  var glCanvas = $('gl');
+  var fx = $('fx');
+  var ctx = fx.getContext('2d');
+
+  function resizeFx() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    state.dpr = dpr;
+    var w = Math.max(1, window.innerWidth);
+    var h = Math.max(1, window.innerHeight);
+    state.width = w;
+    state.height = h;
+    if (fx.width !== Math.round(w * dpr) || fx.height !== Math.round(h * dpr)) {
+      fx.width = Math.round(w * dpr);
+      fx.height = Math.round(h * dpr);
+    }
+    fx.style.width = w + 'px';
+    fx.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeFx);
+  resizeFx();
+
+  /* ── 图数据 ─────────────────────────────────────────────────── */
+
+  function indexGraph() {
+    state.byId = Object.create(null);
+    state.adjacency = Object.create(null);
+    var nodes = (state.data && state.data.nodes) || [];
+    for (var i = 0; i < nodes.length; i += 1) {
+      state.byId[nodes[i].id] = nodes[i];
+      state.adjacency[nodes[i].id] = [];
+    }
+    var edges = (state.data && state.data.edges) || [];
+    for (var j = 0; j < edges.length; j += 1) {
+      var e = edges[j];
+      if (!state.adjacency[e.a] || !state.adjacency[e.b]) continue;
+      state.adjacency[e.a].push({ id: e.b, s: e.s, kind: e.kind });
+      state.adjacency[e.b].push({ id: e.a, s: e.s, kind: e.kind });
+    }
+  }
+
+  function spanOf() {
+    var nodes = (state.data && state.data.nodes) || [];
+    var min = Infinity;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var t = Number(nodes[i].t0) || 0;
+      if (t > 0 && t < min) min = t;
+    }
+    if (!isFinite(min)) min = Date.now() - 86400000 * 7;
+    state.span = { min: min, max: Date.now() };
+  }
+
+  /* ── 最短路径（BFS，边的强度做次级排序） ────────────────────── */
+
+  function selectPath(fromId, toId) {
+    if (!fromId || !toId) return [];
+    if (fromId === toId) return [fromId];
+    var prev = Object.create(null);
+    var seen = Object.create(null);
+    seen[fromId] = true;
+    var queue = [fromId];
+    for (var i = 0; i < queue.length; i += 1) {
+      var cur = queue[i];
+      if (cur === toId) break;
+      var next = state.adjacency[cur] || [];
+      next = next.slice().sort(function (a, b) {
+        return Math.abs(b.s || 0) - Math.abs(a.s || 0);
+      });
+      for (var k = 0; k < next.length; k += 1) {
+        var id = next[k].id;
+        if (seen[id]) continue;
+        seen[id] = true;
+        prev[id] = cur;
+        queue.push(id);
+      }
+    }
+    if (!seen[toId]) return [toId];
+    var out = [toId];
+    var walk = toId;
+    while (walk !== fromId && prev[walk]) {
+      walk = prev[walk];
+      out.push(walk);
+    }
+    return out.reverse();
+  }
+
+  /* ── HUD ───────────────────────────────────────────────────── */
+
+  function renderStats() {
+    var d = state.data;
+    if (!d) return;
+    var clusters = (d.clusters || []).length;
+    var engineStats = state.engine && state.engine.stats ? state.engine.stats() : null;
+    var parts = [
+      '<b>' + (d.stats && d.stats.nodes ? d.stats.nodes : (d.nodes || []).length) + '</b> 事件',
+      '<b>' + (d.stats && d.stats.edges ? d.stats.edges : (d.edges || []).length) + '</b> 关联',
+      '<b>' + clusters + '</b> 簇'
+    ];
+    if (engineStats) parts.push('<span class="fps">' + engineStats.dust + ' 粒子 · ' + engineStats.fps + ' fps</span>');
+    $('stats').innerHTML = parts.join('<i>·</i>');
+  }
+
+  function renderMood() {
+    var mood = (state.data && state.data.stats && state.data.stats.mood) || [0, 0, 0, 0];
+    var weather = weatherOf(mood);
+    var rgb = tone(mood[0]);
+    $('moodLabel').textContent = weather.label;
+    $('moodSub').textContent = weather.sub + ' · 效价 ' + num(mood[0], 2);
+    $('mood').style.setProperty('--mood-rgb', rgb[0] + ',' + rgb[1] + ',' + rgb[2]);
+
+    var c = $('compass');
+    if (!c) return;
+    var g = c.getContext('2d');
+    var w = c.width;
+    var h = c.height;
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(150,180,240,0.28)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(w / 2, 4);
+    g.lineTo(w / 2, h - 4);
+    g.moveTo(4, h / 2);
+    g.lineTo(w - 4, h / 2);
+    g.stroke();
+    g.strokeStyle = 'rgba(150,180,240,0.14)';
+    g.beginPath();
+    g.arc(w / 2, h / 2, w / 2 - 6, 0, Math.PI * 2);
+    g.stroke();
+    var v = clamp(mood[0] || 0, -1, 1);
+    var a = clamp(mood[1] || 0, -1, 1);
+    var px = w / 2 + v * (w / 2 - 8);
+    var py = h / 2 - a * (h / 2 - 8);
+    var grad = g.createRadialGradient(px, py, 0, px, py, 9);
+    grad.addColorStop(0, 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')');
+    grad.addColorStop(1, 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(px, py, 9, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.arc(px, py, 1.8, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  function drawCurve(node) {
+    var decay = (state.data && state.data.stats && state.data.stats.decay) || { d: 0.5, tau: 0.5 };
+    var t0 = Number(node.t0) || Date.now();
+    var w0 = Number(node.w0 != null ? node.w0 : node.w) || 1;
+    var days = 30;
+    var points = [];
+    var peak = 0.0001;
+    for (var i = 0; i <= 48; i += 1) {
+      var ageDays = Math.max(0, (Date.now() - t0) / 86400000) + (i / 48) * days;
+      var w = w0 * Math.pow(1 + ageDays / Math.max(0.05, decay.tau), -decay.d);
+      peak = Math.max(peak, w);
+      points.push(w);
+    }
+    var W = 244;
+    var H = 46;
+    var path = '';
+    var area = '';
+    for (var j = 0; j < points.length; j += 1) {
+      var x = (j / (points.length - 1)) * W;
+      var y = H - (points[j] / peak) * (H - 6) - 3;
+      path += (j === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1) + ' ';
+      area += (j === 0 ? 'M0 ' + H + ' L' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1) + ' ';
+    }
+    area += 'L' + W + ' ' + H + ' Z';
+    var rgb = tone(node.glow ? node.glow[0] : 0);
+    var stroke = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+    var nowX = ((Date.now() - t0) / 86400000) / days;
+    nowX = clamp(nowX, 0, 1) * W;
+    return (
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" class="curve-svg">' +
+      '<defs><linearGradient id="cg" x1="0" x2="0" y1="0" y2="1">' +
+      '<stop offset="0" stop-color="' + stroke + '" stop-opacity="0.32"/>' +
+      '<stop offset="1" stop-color="' + stroke + '" stop-opacity="0"/>' +
+      '</linearGradient></defs>' +
+      '<path d="' + area + '" fill="url(#cg)"/>' +
+      '<path d="' + path + '" fill="none" stroke="' + stroke + '" stroke-width="1.4" stroke-linejoin="round"/>' +
+      '<line x1="' + nowX.toFixed(1) + '" x2="' + nowX.toFixed(1) + '" y1="0" y2="' + H + '" stroke="rgba(220,232,255,0.55)" stroke-dasharray="2 3"/>' +
+      '</svg>' +
+      '<div class="curve-note">w(t) 幂律衰减 · 虚线 = 现在 · 右边到 +30 天</div>'
+    );
+  }
+
+  function renderPanel() {
+    var card = $('card');
+    var node = state.selected ? state.byId[state.selected] : null;
+    if (!node) {
+      card.classList.remove('on');
+      return;
+    }
+    card.classList.add('on');
+    var rgb = tone(node.glow ? node.glow[0] : 0);
+    card.style.setProperty('--node-rgb', rgb[0] + ',' + rgb[1] + ',' + rgb[2]);
+    $('cardKicker').textContent = (node.level === 'perm' ? '永久' : node.level === 'long' ? '长期' : '短期') + ' · 簇 ' + node.cluster;
+    $('cardText').textContent = node.text || '(空事件)';
+    var rows = [
+      ['权重', num(node.w, 2) + ' / w₀ ' + num(node.w0 != null ? node.w0 : node.w, 2)],
+      ['效价', num(node.glow ? node.glow[0] : 0, 2) + ' · 唤醒 ' + num(node.glow ? node.glow[1] : 0, 2)],
+      ['被想起', (node.recalls || 0) + ' 次 · 模糊度 ' + num(node.spread, 2)],
+      ['时间', fmtDate(Number(node.t0) || Date.now())]
+    ];
+    var kv = '';
+    for (var i = 0; i < rows.length; i += 1) {
+      kv += '<div class="kv-row"><span>' + rows[i][0] + '</span><b>' + esc(rows[i][1]) + '</b></div>';
+    }
+    var fog = fogOf(node);
+    if (fog > 0) kv += '<div class="kv-row warn"><span>灰雾</span><b>从没被真实想起过</b></div>';
+    $('cardKv').innerHTML = kv;
+    $('cardCurve').innerHTML = drawCurve(node);
+
+    var pathIds = state.path;
+    var chips = '';
+    if (pathIds.length > 1) {
+      chips += '<div class="path-title">路径 · ' + (pathIds.length - 1) + ' 跳</div><div class="chips">';
+      for (var j = 0; j < pathIds.length; j += 1) {
+        var pn = state.byId[pathIds[j]];
+        var label = pn ? String(pn.text || pn.id).slice(0, 10) : pathIds[j];
+        chips += '<span class="chip">' + esc(label) + '</span>';
+      }
+      chips += '</div>';
+    } else {
+      chips = '<div class="path-title dim">再点一颗星，看它们之间的最短路径</div>';
+    }
+    $('cardPath').innerHTML = chips;
+  }
+
+  function renderTimeline() {
+    var slider = $('tlRange');
+    var label = $('tlDate');
+    if (!slider) return;
+    var v = Number(slider.value) / 1000;
+    var t = state.span.min + (state.span.max - state.span.min) * v;
+    state.nowMs = t;
+    label.textContent = t >= state.span.max - 60000 ? '现在' : shortDate(t);
+    if (state.engine) state.engine.setTime(t);
+  }
+
+  function fireBanner(text) {
+    var el = $('banner');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('on');
+    clearTimeout(fireBanner.timer);
+    fireBanner.timer = setTimeout(function () {
+      el.classList.remove('on');
+    }, 2600);
+  }
+
+  function replayLastRecall() {
+    var recall = state.data && state.data.lastRecall;
+    if (!recall || !recall.hits || !recall.hits.length) {
+      fireBanner('这张图里还没有召回记录');
+      return;
+    }
+    fireBanner('上次想起：' + (recall.query || '(无 cue)'));
+    recall.hits.forEach(function (id, i) {
+      setTimeout(function () {
+        var row = state.engine ? state.engine.project(id) : null;
+        if (row && row.visible) state.engine.flyTo(id);
+      }, 320 * i);
+    });
+  }
+
+  /* ── 每帧：标签 / 光环 / 路径 ───────────────────────────────── */
+
+  function labelWidth(text, font) {
+    var key = font + '|' + text;
+    var hit = state.labelCache.get(key);
+    if (hit != null) return hit;
+    ctx.font = '500 12px "Segoe UI", ui-sans-serif, "Microsoft YaHei", system-ui, sans-serif';
+    var w = ctx.measureText(text).width;
+    state.labelCache.set(key, w);
+    return w;
+  }
+
+  function drawClusterLabels(frame, boxes) {
+    var clusters = (state.data && state.data.clusters) || [];
+    if (!clusters.length) return;
+    if (frame.screen.length === 0) return;
+    var zoom = state.engine && state.engine.stats ? state.engine.stats().fitRadius : 300;
+    var acc = Object.create(null);
+    for (var i = 0; i < frame.screen.length; i += 1) {
+      var s = frame.screen[i];
+      if (!s.visible) continue;
+      var node = s.node;
+      if (node.cluster == null) continue;
+      var a = acc[node.cluster];
+      if (!a) acc[node.cluster] = a = { x: 0, y: 0, n: 0, w: 0 };
+      a.x += s.x;
+      a.y += s.y;
+      a.n += 1;
+      a.w += node.w || 0;
+    }
+    var rows = Object.keys(acc)
+      .map(function (key) {
+        var a = acc[key];
+        return { id: Number(key), x: a.x / a.n, y: a.y / a.n, n: a.n, w: a.w };
+      })
+      .filter(function (r) {
+        return r.n >= 2 && r.w > 0.05;
+      })
+      .sort(function (a, b) {
+        return b.w - a.w;
+      })
+      .slice(0, 12);
+
+    for (var j = 0; j < rows.length; j += 1) {
+      var row = rows[j];
+      var info = null;
+      for (var k = 0; k < clusters.length; k += 1) {
+        if (clusters[k].id === row.id) {
+          info = clusters[k];
+          break;
+        }
+      }
+      if (!info) continue;
+      var text = info.label;
+      ctx.font = '600 11.5px "Segoe UI", ui-sans-serif, "Microsoft YaHei", system-ui, sans-serif';
+      var w = ctx.measureText(text).width;
+      var x = row.x - w / 2;
+      var y = row.y - 26;
+      if (x < 8 || x + w > state.width - 8) continue;
+      var box = { x: x - 4, y: y - 12, w: w + 8, h: 18 };
+      var hit = false;
+      for (var b = 0; b < boxes.length; b += 1) {
+        var other = boxes[b];
+        if (box.x < other.x + other.w && box.x + box.w > other.x && box.y < other.y + other.h && box.y + box.h > other.y) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) continue;
+      boxes.push(box);
+      ctx.fillStyle = 'rgba(150,180,240,0.30)';
+      ctx.fillText(text, x, y);
+      ctx.strokeStyle = 'rgba(120,160,240,0.16)';
+      ctx.beginPath();
+      ctx.moveTo(row.x, y + 4);
+      ctx.lineTo(row.x, row.y - 6);
+      ctx.stroke();
+    }
+  }
+
+  function drawFx(frame) {
+    ctx.clearRect(0, 0, state.width, state.height);
+    var boxes = [];
+    var byRow = Object.create(null);
+    for (var i = 0; i < frame.screen.length; i += 1) byRow[frame.screen[i].id] = frame.screen[i];
+
+    // 路径
+    if (state.path.length > 1) {
+      ctx.save();
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = 'rgba(255,206,140,0.55)';
+      ctx.shadowColor = 'rgba(255,180,90,0.55)';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      var started = false;
+      for (var p = 0; p < state.path.length; p += 1) {
+        var row = byRow[state.path[p]];
+        if (!row) continue;
+        if (!started) {
+          ctx.moveTo(row.x, row.y);
+          started = true;
+        } else {
+          ctx.lineTo(row.x, row.y);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 选中 / 悬停光环
+    var focusId = state.selected || state.hovered;
+    if (focusId && byRow[focusId]) {
+      var fr = byRow[focusId];
+      var rgb = tone(fr.node.glow ? fr.node.glow[0] : 0);
+      var pulse = 1 + 0.08 * Math.sin(frame.time * 3);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.85)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(fr.x, fr.y, Math.max(9, fr.r * 3.4) * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.22)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(fr.x, fr.y, Math.max(9, fr.r * 3.4) * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 标签
+    if (state.labels) {
+      var rows = frame.screen
+        .filter(function (s) {
+          return s.visible && (s.node.w || 0) > 0.11;
+        })
+        .map(function (s) {
+          var id = s.id;
+          var bonus = id === state.selected ? 1000 : state.path.indexOf(id) >= 0 ? 500 : 0;
+          return { s: s, score: bonus + (s.node.w || 0) * 100 + s.k * 12 };
+        })
+        .sort(function (a, b) {
+          return b.score - a.score;
+        });
+
+      var maxLabels = frame.screen.length > 260 ? 18 : frame.screen.length > 120 ? 24 : 34;
+      var drawn = 0;
+      var placed = Object.create(null);
+      for (var r = 0; r < rows.length && drawn < maxLabels; r += 1) {
+        var item = rows[r];
+        var s = item.s;
+        var node = s.node;
+        var text = String(node.text || node.id).replace(/\s+/g, ' ').slice(0, 18);
+        if (item.s.id !== state.selected && item.s.id !== state.hovered && text.length > 13) {
+          text = text.slice(0, 13) + '…';
+        }
+        var isFocus = item.s.id === state.selected || item.s.id === state.hovered;
+        ctx.font = (isFocus ? '600 12.5px' : '500 12px') + ' "Segoe UI", ui-sans-serif, "Microsoft YaHei", system-ui, sans-serif';
+        var w = labelWidth(text, ctx.font);
+        var x = s.x + Math.max(6, s.r * 0.8) + 5;
+        var y = s.y + 4;
+        if (x + w > state.width - 8) x = s.x - Math.max(6, s.r * 0.8) - 5 - w;
+        if (y < 14 || y > state.height - 8) continue;
+        var box = { x: x - 3, y: y - 11, w: w + 6, h: 15 };
+        var collide = false;
+        for (var bi = 0; bi < boxes.length; bi += 1) {
+          var o = boxes[bi];
+          if (box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y) {
+            collide = true;
+            break;
+          }
+        }
+        if (collide && !isFocus) continue;
+        // 光有包围盒避让不够：密集区会排成一列文字墙。
+        // 按屏幕格子发名额，一格最多一条标签，宁可少画也不要文字糊成一片。
+        if (!isFocus) {
+          var cell = Math.floor(s.x / 78) + ':' + Math.floor(s.y / 62);
+          if (placed[cell]) continue;
+          placed[cell] = 1;
+        }
+        boxes.push(box);
+        var alpha = isFocus ? 1 : clamp(0.20 + s.k * 0.20 + (node.w || 0) * 0.16, 0.18, 0.72);
+        ctx.fillStyle = isFocus ? 'rgba(255,244,220,0.96)' : 'rgba(214,226,255,' + alpha.toFixed(2) + ')';
+        ctx.shadowColor = 'rgba(3,7,18,0.85)';
+        ctx.shadowBlur = 5;
+        ctx.fillText(text, x, y);
+        ctx.shadowBlur = 0;
+        drawn += 1;
+      }
+      drawClusterLabels(frame, boxes);
+    }
+
+    var fpsEl = $('fps');
+    if (fpsEl) fpsEl.textContent = frame.fps + ' fps';
+  }
+
+  /* ── 引擎 ───────────────────────────────────────────────────── */
+
+  function bootEngine() {
+    if (state.engine && state.engine.dispose) state.engine.dispose();
+    state.engine = null;
+    var engine = window.StarMapGalaxy && window.StarMapGalaxy.create ? window.StarMapGalaxy.create(glCanvas, {
+      onFrame: function (frame) {
+        state.fps = frame.fps;
+        state.frameTick += 1;
+        if (state.frameTick % 2 === 0) drawFx(frame);
+        if (state.frameTick % 40 === 0) renderStats();
+      },
+      onPick: function (id) {
+        handlePick(id);
+      },
+      onHover: function (id) {
+        state.hovered = id;
+      }
+    }) : null;
+
+    if (!engine || engine.error) {
+      var boot = $('boot');
+      if (boot) {
+        boot.classList.add('fail');
+        boot.innerHTML = '<div class="boot-txt">这台浏览器没能开 WebGL2，意识海画不出来<br><span>换 Edge/Chrome 新版本再试</span></div>';
+      }
+      return;
+    }
+    state.engine = engine;
+    engine.setData(state.data);
+    engine.setTime(state.nowMs);
+    // 按规模调曝光/泛光：小图要亮、大图要留住细节（不然 600 颗星的中心会烧成一块白）
+    if (typeof engine.tune === 'function') {
+      var count = (state.data && state.data.nodes ? state.data.nodes.length : 0);
+      if (count > 400) engine.tune({ exposure: 0.96, bloomAmp: 0.66, threshold: 0.40, nebula: 0.44 });
+      else if (count > 120) engine.tune({ exposure: 1.04, bloomAmp: 0.78, threshold: 0.34, nebula: 0.46 });
+      else engine.tune({ exposure: 1.12, bloomAmp: 0.92, threshold: 0.28, nebula: 0.50 });
+    }
+    setTimeout(function () {
+      // 不要淡出：那层固定定位的遮罩一旦走 opacity 过渡，某些合成器会留下
+      // 一张「幽灵状态条」的旧快照压在标题上。引擎已经在画第一帧了，直接摘节点最干净。
+      var boot = $('boot');
+      if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
+    }, 200);
+  }
+
+  function handlePick(id) {
+    if (!id) {
+      state.selected = null;
+      state.firstPick = null;
+      state.path = [];
+      if (state.engine) state.engine.setPath([]);
+      renderPanel();
+      return;
+    }
+    if (state.firstPick && state.firstPick !== id) {
+      var path = selectPath(state.firstPick, id);
+      state.path = path;
+      if (state.engine) state.engine.setPath(path);
+      fireBanner('路径 ' + (path.length - 1) + ' 跳');
+    } else {
+      state.path = [];
+      if (state.engine) state.engine.setPath([]);
+    }
+    state.firstPick = id;
+    state.selected = id;
+    if (state.engine) state.engine.setFocus(id);
+    renderPanel();
+  }
+
+  /* ── 载入 ───────────────────────────────────────────────────── */
+
+  function applyData(payload) {
+    state.data = payload;
+    indexGraph();
+    spanOf();
+    state.selected = null;
+    state.firstPick = null;
+    state.path = [];
+    state.nowMs = state.span.max;
+    var slider = $('tlRange');
+    if (slider) slider.value = 1000;
+    $('tlDate').textContent = '现在';
+    renderStats();
+    renderMood();
+    renderPanel();
+    var emptyEl = $('empty');
+    if (emptyEl) emptyEl.classList.toggle('on', (payload.nodes || []).length === 0);
+    bootEngine();
+    var views = $('views');
+    if (views && state.live) {
+      views.hidden = false;
+      var buttons = views.querySelectorAll('button');
+      for (var i = 0; i < buttons.length; i += 1) {
+        buttons[i].classList.toggle('on', buttons[i].getAttribute('data-view') === state.view);
+      }
+    }
+  }
+
+  function setStatus(text) {
+    var boot = $('boot');
+    if (!boot) return;
+    boot.classList.remove('gone');
+    var el = boot.querySelector('.boot-txt');
+    if (el) el.innerHTML = esc(text);
+  }
+
+  function loadView(view) {
+    if (!state.live) return;
+    state.view = view;
+    var buttons = document.querySelectorAll('#views button');
+    for (var i = 0; i < buttons.length; i += 1) {
+      buttons[i].classList.toggle('on', buttons[i].getAttribute('data-view') === view);
+    }
+    setStatus('正在展开「' + (view === 'global' ? '全局' : view === 'workspace' ? '工作区' : '会话') + '」意识海…');
+    fetch(state.live.api + '?view=' + encodeURIComponent(view), { headers: { accept: 'application/json' } })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (json) {
+        if (!json || !json.ok) throw new Error((json && json.error) || '读取失败');
+        applyData(json);
+      })
+      .catch(function (error) {
+        setStatus('读取失败：' + String(error && error.message ? error.message : error));
+      });
+  }
+
+  /* ── 存图 ───────────────────────────────────────────────────── */
+
+  function savePng() {
+    try {
+      var w = glCanvas.width;
+      var h = glCanvas.height;
+      var out = document.createElement('canvas');
+      out.width = w;
+      out.height = h;
+      var g = out.getContext('2d');
+      g.drawImage(glCanvas, 0, 0);
+      g.drawImage(fx, 0, 0, w, h);
+      out.toBlob(function (blob) {
+        if (!blob) return;
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'starmap-' + Date.now() + '.png';
+        a.click();
+        setTimeout(function () {
+          URL.revokeObjectURL(url);
+        }, 4000);
+        fireBanner('已存一张图');
+      }, 'image/png');
+    } catch (error) {
+      fireBanner('存图失败：' + error.message);
+    }
+  }
+
+  /* ── 交互绑定 ───────────────────────────────────────────────── */
+
+  function togglePure() {
+    state.pure = !state.pure;
+    document.body.classList.toggle('pure', state.pure);
+    if (state.engine) state.engine.setPure(state.pure);
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (event.target && /input|textarea/i.test(event.target.tagName)) return;
+    var key = event.key.toLowerCase();
+    if (key === 'escape') {
+      if (state.selected) {
+        handlePick(null);
+      } else if (window.parent !== window) {
+        window.parent.postMessage({ type: 'starmap:close' }, '*');
+      }
+      return;
+    }
+    if (key === 'h') togglePure();
+    else if (key === 's') savePng();
+    else if (key === 'l') state.labels = !state.labels;
+    else if (key === 'r' && state.engine) state.engine.resetView();
+    else if (key === ' ') {
+      event.preventDefault();
+      state.auto = !state.auto;
+      if (state.engine) state.engine.setAuto(state.auto);
+    } else if (key === '1') loadView('global');
+    else if (key === '2') loadView('workspace');
+    else if (key === '3') loadView('session');
+  });
+
+  $('tlRange').addEventListener('input', function () {
+    var slider = $('tlRange');
+    var v = Number(slider.value) / 1000;
+    var t = state.span.min + (state.span.max - state.span.min) * v;
+    state.nowMs = t;
+    $('tlDate').textContent = t >= state.span.max - 60000 ? '现在' : shortDate(t);
+    if (state.engine) state.engine.setTime(t);
+  });
+
+  $('tlNow').addEventListener('click', function () {
+    $('tlRange').value = 1000;
+    state.nowMs = Date.now();
+    $('tlDate').textContent = '现在';
+    if (state.engine) state.engine.setTime(state.nowMs);
+  });
+
+  $('cardClose').addEventListener('click', function () {
+    handlePick(null);
+  });
+
+  var viewButtons = document.querySelectorAll('#views button');
+  for (var vb = 0; vb < viewButtons.length; vb += 1) {
+    viewButtons[vb].addEventListener('click', function (event) {
+      loadView(event.currentTarget.getAttribute('data-view'));
+    });
+  }
+
+  window.addEventListener('starmap:replay', replayLastRecall);
+
+  /* ── 启动 ───────────────────────────────────────────────────── */
+
+  if (state.live) {
+    loadView(state.view);
+  } else if (state.data) {
+    applyData(state.data);
+  } else {
+    setStatus('没有数据');
+  }
+
+  window.__starmap = {
+    state: state,
+    drawCurve: drawCurve,
+    weatherOf: weatherOf,
+    fogOf: fogOf,
+    selectPath: selectPath,
+    renderTimeline: renderTimeline,
+    renderPanel: renderPanel,
+    replayLastRecall: replayLastRecall,
+    drawClusterLabels: drawClusterLabels,
+    savePng: savePng,
+    loadView: loadView
+  };
+})();
+</script>
+</body>
+</html>

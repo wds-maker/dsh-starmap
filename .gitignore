@@ -4,8 +4,9 @@ dist/
 build/
 coverage/
 
-# 本地演示与生成物
-demo/
+# 本地演示与生成物（只放行合成 demo；真实库预览一律不入库）
+demo/*
+!demo/starmap.html
 *.tmp
 .tmp-*/
 

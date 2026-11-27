@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
 import { loadGraph, globalHome } from '../lib/store.js';
 import { renderHtml } from '../lib/viz.js';
 
-const out = process.argv[2] ?? new URL('../demo/starmap.html', import.meta.url).pathname.replace(/^\//, '');
+const out = process.argv[2] ?? new URL('../demo/preview-real.html', import.meta.url).pathname.replace(/^\//, '');
 const home = globalHome();
 const { graph } = loadGraph(home);
 const html = renderHtml(graph, { title: '意识海 · 全库' });
