@@ -13,6 +13,14 @@
     "agent"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wds-maker/dsh-starmap.git"
+  },
+  "homepage": "https://github.com/wds-maker/dsh-starmap#readme",
+  "bugs": {
+    "url": "https://github.com/wds-maker/dsh-starmap/issues"
+  },
   "type": "module",
   "main": "lib/index.js",
   "exports": {
