@@ -6,6 +6,26 @@
 
 ---
 
+## 0.9.4 — 2026-11-28
+
+**主题：修视图串台——工作区/会话视图按「调用方自己的」上下文过滤。**
+
+### 修复
+- **工具上下文**：`register()` 用 `AsyncLocalStorage` 包住每次 `execute(args, exec)` 的 `exec.agent.session`；`open()` 优先读本次调用的 `cwd/sessionId`，模块级 `activeCwd/activeSessionId` 只做无上下文兜底。并发工具不再互相覆盖。
+- **子 agent**：`agent/created` 在 `delegationDepth > 0` 时直接 return，不再先写全局；提交用局部 `session.id`。
+- **写路径**：`starmap_write` / `starmap_absorb` 补 `scope: { w, s }`；此前 `starmap_write` 不传 scope，手动写入的事件在 workspace/session 视图里永远不可见。
+- **过滤**：`filterView` 在缺少 `workspaceId/sessionId` 时直接判 false，不再匹配 `scope` 里显式为 null 的节点。
+- **Web 路由**：`?session=` / `?cwd=` 优先；只有 session 时查 `sessionQuery` 的 `header.cwd`；再回落配置 `workspaceRoot`；**session 不再回落 `activeSessionId`**（那可能是别的标签/微信后台）。空视图返回 `emptyReason`。
+- **客户端**：浮窗注入 `sessions` / `uiSession`，把当前主会话 id 与 cwd 带进 iframe；页面 boot 的 `context` 再传给 JSON 接口。
+
+### 数据
+- 无 schema 变更，`graph.json` 格式未变；旧节点若 `scope` 为空仍只在全局视图可见（不做数据迁移）。
+
+### 测试
+- 83 → **85** 条：新增「无 id 不许匹配 null 归属」与「A/B 会话/工作区隔离 + 全局覆盖后仍正确 + 写入带 scope」。
+
+---
+
 ## 0.9.3 — 2026-11-28
 
 **主题：统一口径——简介、文档与实际功能对齐（无行为变更）。**

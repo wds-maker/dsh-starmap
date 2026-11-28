@@ -9,12 +9,12 @@
 
 | 项 | 值 |
 |---|---|
-| 包名 / 版本 | `dsh-starmap` / **0.9.3** |
+| 包名 / 版本 | `dsh-starmap` / **0.9.4** |
 | 类型 | DSH Host 插件（bundle，带 `cordis.patch.yml`），另带一个 Web 客户端模块 |
 | 入口 | `lib/index.js` → `export const name / inject / apply` |
 | 工具 | **12 个** `starmap_*`（测试钉死这个数） |
 | 数据 | `<DSH_HOME>/starmap/graph.json`（物化视图）+ `events/<sid>.jsonl`（每会话日志）+ `autoimport.json`（自动导入账本） |
-| 测试 | `node test/run.mjs` → **83 条断言**，全绿才算完 |
+| 测试 | `node test/run.mjs` → **85 条断言**，全绿才算完 |
 | 运行时依赖 | **零**。仅两个可选 import（`dsh-tools` / `dsh-llm`），失败只 warn |
 
 ---
@@ -23,7 +23,7 @@
 
 ```bash
 cd dsh-starmap
-node test/run.mjs              # 83/83 才算绿
+node test/run.mjs              # 85/85 才算绿
 node test/preview.mjs          # 用真实全局库渲染 demo/preview-real.html（.gitignore 挡住，不会误传）
 cp -a lib/. ~/.dsh/profiles/desktop/node_modules/dsh-starmap/lib/   # 部署
 ```
@@ -107,6 +107,16 @@ agent/disposed       emit     agent 卸载 → 收尾导入
 账本在 `autoimport.json`：`enabled`（默认 false）、`trigger`（默认 turn）、
 `imported{}`、`blocked[]`、`cost{calls,input,output,total}`、`lastRun`。
 浮窗按钮走 `GET /api/dsh-starmap/autoimport?action=toggle`。
+
+---
+
+## 4.5 视图上下文（0.9.4 起，别改回去）
+
+- **工具侧**：`execute(args, exec)` 的 `exec.agent.session` 带 `id` 与 `header.cwd`。`register()` 用 `AsyncLocalStorage` 把它包进本次调用；`open()` 只读这份上下文，读不到才回落模块级 `activeCwd/activeSessionId`。**并发工具调用不会互相覆盖。**
+- **Web 侧**：client 注入 `sessions` / `uiSession`，把当前主会话的 `session` 与 `cwd` 放进 iframe URL；页面 boot 里的 `context` 再带给 JSON 接口；host 路由优先用 query，缺失时才回落 `workspaceRoot`。
+- **硬规矩**：没有 `sessionId` 的 session 视图必须是空，不许匹配 `scope.s === null`；没有 `workspaceId` 的 workspace 视图同理（`filterView` 有守卫）。
+- **回归**：`test/run.mjs` 的「视图上下文」两条断言 + 文档口径守卫；线上可用
+  `curl /api/dsh-starmap/view?view=workspace` 看返回的 `workspaceId` 是否正确。
 
 ---
 

@@ -18,7 +18,7 @@
 | 版本 | 0.9.1（工作区 `lib/*.js` 与 profile 安装副本 **16 个文件哈希一致**——跑的就是这份） |
 | 工具 | **12 个**：`write / recall / state / sweep / ablate / bridges / relink / reglow / import / autoimport / absorb / viz` |
 | 数据 | 全局库 `<DSH_HOME>/starmap/graph.json`（物化视图，原子写）+ `events/<sid>.jsonl`（每会话 append-only）+ `autoimport.json`（自动导入的开关/去重表/成本账） |
-| 测试 | `node test/run.mjs` → **83 条断言**（2026-11-28 实测 83/83），全绿才算完 |
+| 测试 | `node test/run.mjs` → **85 条断言**（2026-11-28 实测 85/85），全绿才算完 |
 | 演示 | `node test/demo.mjs` → `demo/starmap.html`（自包含） |
 | 依赖 | **零运行时依赖**。只有两个可选 import：`@deepseek-ai/dsh-tools`、`@deepseek-ai/dsh-llm`，失败也只 warn |
 
@@ -245,7 +245,7 @@ F(x) = Fmax·(1−e^(−kx))                    x = 簇熵（=「年龄」）
 ## 6. 测试
 
 ```bash
-node test/run.mjs     # 83 条（2026-11-28 实测 83/83）
+node test/run.mjs     # 85 条（2026-11-28 实测 85/85）
 ```
 
 覆盖矩阵：
@@ -738,7 +738,7 @@ lib/client.js  DSH 浮窗：右下角 ✦ → iframe 指向实时页（不再自
 
 ```bash
 cd dsh-starmap
-node test/run.mjs                      # 83 条
+node test/run.mjs                      # 85 条
 node test/preview.mjs                  # 用真实全局库渲 demo/preview-real.html（.gitignore 挡住）
 # 实时页（不需要 GUI 登录态）：
 #   http://127.0.0.1:<port>/api/dsh-starmap/view?format=html&view=global
@@ -899,3 +899,44 @@ agent/disposed ──────┴─→ runSessionImport(ctx, opts, kind, pay
 - 动作：README 的「三道闸」重写为 v2 口径（非对称调节 + 三级心境 + `μ → π → μ0` 三层人格 + 饱和回落 + 对抗性偏置）；工具面补到 12 个；配置区分 bundle 默认与代码兜底默认；情绪快照更新为 526/486；双击行为写准（星=飞过去，空白=回正）。
 - 文档：`guide-for-agent.md` / `starmap-guide.md` / `token-budget.md` / 本日志同步；`package.json` 简介加入双路切分与桥候选。
 - 守卫：`test/run.mjs` 新增「文档口径」断言（83 条），旧句再出现就红。
+
+---
+
+## 17. 0.9.4 · 视图串台事故：工作区/会话都显示空
+
+### 症状
+- DSH 浮窗切「工作区 / 会话」都是空；「全局」有 526 条。
+- `GET /api/dsh-starmap/view?view=workspace` 返回 `workspaceId=Downloads`、`activeSession=session-9d320407-...`、`stats.nodes=0`，但全库确实是 526。
+- `starmap_state view=workspace` 不传 `cwd` 也空；传绝对 `cwd=D:/Documents/deepseek-harness/default-workspace` 立刻恢复 526。
+
+### 根因（四个叠在一起）
+1. **模块级单例**：`activeCwd/activeSessionId` 被 `agent/created` 谁最后创建谁覆盖。一个 `Downloads` 的后台会话把「当前」改掉了；工具与 Web 路由都拿它当真相。
+2. **子 agent 也写全局**：旧代码先写 `activeCwd/activeSessionId`，再判断 `delegationDepth > 0` 并 return——子 agent 在别的工作区创建时照样覆盖。
+3. **写路径没带 scope**：`starmap_write` 调 `addNode` 时没传 `scope`，`addNode` 默认 `{}`。手动写入的事件在 workspace/session 视图里永远不可见。
+4. **过滤把 null 当匹配**：`filterView` 用 `s.w === workspaceId`；当 `workspaceId/sessionId` 为 null 时，会命中 `scope` 里显式为 null 的节点。
+5. **Web 客户端只传 view**：浮窗 iframe 不带当前 session/cwd，host 只能猜。
+
+### 修法
+- **工具**：`register()` 用 `AsyncLocalStorage` 包住每次 `execute(args, exec)` 的 `exec.agent.session`；`open()` 从 ALS 取 `cwd/sessionId`，读不到才回落模块级；所有 `commitGraph` 用本次 `sessionId`。
+- **写入**：`starmap_write`/`starmap_absorb` 都写 `scope: { w: workspaceId, s: sessionId }`（无 session 时不写 s）。
+- **钩子**：子 agent 在写全局前直接 return；`agent/created` 提交用局部 `session.id`。
+- **路由**：优先 `?session=` / `?cwd=`；只有 session 时查 `sessionQuery` 的 `header.cwd`；仍无则配置 `workspaceRoot`；**session 不回落 `activeSessionId`**。
+- **客户端**：client 注入 `sessions` / `uiSession`，把当前主会话 id + cwd 放进 iframe URL；页面 boot 里的 `context` 再带给 JSON 接口。
+- **过滤**：`filterView` 缺 `workspaceId/sessionId` 时直接 false。
+
+### 复现与验证（方便下一个人）
+修复前：
+```bash
+curl http://127.0.0.1:<port>/api/dsh-starmap/view?view=workspace
+# {"workspaceId":"Downloads","activeSession":"session-9d32...","stats":{"nodes":0,...}}
+```
+修复后：
+```bash
+curl 'http://127.0.0.1:<port>/api/dsh-starmap/view?view=workspace&cwd=D:/Documents/deepseek-harness/default-workspace'
+# workspaceId=default-workspace, nodes=526
+curl 'http://127.0.0.1:<port>/api/dsh-starmap/view?view=session&session=<当前会话id>&cwd=<当前cwd>'
+# 只返回该会话；没有事件时 nodes=0 且 emptyReason=no-events
+```
+测试：`node test/run.mjs` → **85/85**。新增两条断言：① 无 id 时不许匹配 null 归属；② A/B 两会话 + 两工作区写入/读取隔离，且全局兜底被 B 覆盖后 A 的工具调用仍正确，写入节点必须带正确 `scope`。把新测试放到修复前的 HEAD 上跑是 **83/85**（这两条红），修复后 85/85 绿。
+
+回滚：`git revert <提交>`；`graph.json` 格式未变，旧图无需迁移。

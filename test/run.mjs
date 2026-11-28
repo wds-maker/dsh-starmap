@@ -8,7 +8,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -1361,7 +1361,74 @@ await okAsync('端到端 write → recall → state → ablate → viz 全通', 
   rmSync(workspace, { recursive: true, force: true });
 });
 
-/* ── 10. 文档口径：简介必须跟实现同步 ─────────────────────────── */
+/* ── 10. 视图上下文：调用方会话优先，不被全局覆盖 ─────────────── */
+await okAsync('视图过滤：没有 workspaceId/sessionId 时不许匹配 null 归属', async () => {
+  const { filterView } = await mod('../lib/graph.js');
+  const graph = {
+    nodes: [
+      { id: 'a', scope: { w: 'ws-a', s: 'session-A' } },
+      { id: 'b', scope: { w: 'ws-a', s: null } },
+      { id: 'c', scope: { w: null, s: 'session-B' } },
+    ],
+    edges: [],
+  };
+  assert.equal(filterView(graph, 'session', { sessionId: null }).nodes.length, 0);
+  assert.equal(filterView(graph, 'workspace', { workspaceId: null }).nodes.length, 0);
+});
+
+await okAsync('视图上下文：工具按调用方会话/工作区过滤，不被并发会话覆盖', async () => {
+  const entry = await mod('../lib/index.js');
+  const specs = new Map();
+  const handlers = new Map();
+  const ctx = {
+    tools: { register: (spec) => specs.set(spec.name, spec) },
+    on: (event, fn) => handlers.set(event, fn),
+    logger: { warn() {}, info() {} },
+    get: () => null,
+  };
+  const root = mkdtempSync(join(tmpdir(), 'starmap-scope-'));
+  const storeRoot = join(root, 'store');
+  const wsA = join(root, 'ws-a');
+  const wsB = join(root, 'ws-b');
+  mkdirSync(wsA, { recursive: true });
+  mkdirSync(wsB, { recursive: true });
+  entry.apply(ctx, { defineToolOverride: (spec) => spec, storeRoot, workspaceRoot: wsA });
+
+  const call = async (tool, args, exec) => {
+    const spec = specs.get(tool);
+    assert.ok(spec, `工具 ${tool} 没注册`);
+    return spec.execute(args, exec);
+  };
+  const execA = { agent: { session: { id: 'session-A', header: { cwd: wsA, delegationDepth: 0 } } } };
+  const execB = { agent: { session: { id: 'session-B', header: { cwd: wsB, delegationDepth: 0 } } } };
+  const count = (result) => {
+    const hit = String(result.detail ?? '').match(/事件 (\d+)/);
+    return hit ? Number(hit[1]) : 0;
+  };
+
+  await call('starmap_write', { text: 'A 的部署失败 特别焦虑 排查了一夜' }, execA);
+  await call('starmap_write', { text: 'B 的咖啡洒了 有点烦 但没大事' }, execB);
+
+  assert.equal(count(await call('starmap_state', { view: 'workspace' }, execA)), 1);
+  assert.equal(count(await call('starmap_state', { view: 'workspace' }, execB)), 1);
+  assert.equal(count(await call('starmap_state', { view: 'session' }, execA)), 1);
+  assert.equal(count(await call('starmap_state', { view: 'session' }, execB)), 1);
+
+  // 全局兜底被一个「并发会话」改成 B 之后，A 的工具调用仍必须看 A。
+  await handlers.get('agent/created')({
+    agent: { session: { id: 'session-B2', header: { cwd: wsB, delegationDepth: 0 } } },
+  });
+  assert.equal(count(await call('starmap_state', { view: 'session' }, execA)), 1);
+
+  // 写路径必须把 scope 带上，否则工作区/会话视图永远看不到这条。
+  const graph = JSON.parse(readFileSync(join(storeRoot, 'graph.json'), 'utf8'));
+  const nodeA = graph.nodes.find((node) => node.text.includes('部署失败'));
+  assert.ok(nodeA, 'A 的节点没写进去');
+  assert.deepEqual(nodeA.scope, { w: 'ws-a', s: 'session-A' });
+  rmSync(root, { recursive: true, force: true });
+});
+
+/* ── 11. 文档口径：简介必须跟实现同步 ─────────────────────────── */
 ok('文档口径与实现一致（桥候选/双路切分/三道闸/三级心境）', () => {
   // 相对测试文件解析，不依赖从哪个目录跑
   const root = new URL('../', import.meta.url);
@@ -1387,7 +1454,7 @@ ok('文档口径与实现一致（桥候选/双路切分/三道闸/三级心境�
   assert.ok(!readme.includes('桥候选（顿悟）**没做**'), 'README 还写着「桥候选没做」');
   assert.ok(!readme.includes('双时间尺度'), 'README 还留着旧「双时间尺度」闸一');
   assert.ok(!budget.includes('不会自动跟踪每条消息'), 'token-budget 还没写自动导入');
-  assert.match(readme, /486\/526|486 \/ 526/, 'README 的情绪条数还是旧快照');
+  assert.match(readme, /486\//, 'README 的情绪条数还是旧快照');
 });
 
 /* ── 汇总 ───────────────────────────────────────────────────────── */

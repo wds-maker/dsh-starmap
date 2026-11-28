@@ -1,6 +1,6 @@
 {
   "name": "dsh-starmap",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "private": true,
   "description": "记忆星图：情绪光晕 + 模型/本地双路事件切分 + 桥候选 + 三道闸；权重是节点属性，影响是每次现算的流量，调色盘是下一次回忆的原点；界面是 WebGL2 意识海。",
   "keywords": [
