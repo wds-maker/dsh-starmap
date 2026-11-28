@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const results = [];
 const pending = [];
@@ -1132,6 +1132,33 @@ await okAsync('自动导入：屏蔽判定、去重、触发匹配、成本记�
   );
   assert.equal(si.looksHeadless({ title: '改星图布局', cwd: '/work/proj', text: '今天把簇的散布调大了。' }), null);
 
+  // DSH 的两种消息布局：user/message 把正文放在 data.content，
+  // assistant/message 放在 data.message.content。只认后者会把用户的话全丢掉。
+  const sessionText = si.buildSessionText(
+    [
+      { type: 'user/message', data: { content: [{ type: 'text', text: '用户说的话' }] } },
+      { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '助手说的话' }] } } },
+    ],
+    { clean: (s) => String(s ?? '').trim() },
+  );
+  assert.match(sessionText, /用户说的话/, '用户消息被丢了');
+  assert.match(sessionText, /助手说的话/, '助手消息被丢了');
+
+  const cfg = mkdtempSync(join(tmpdir(), 'starmap-archive-'));
+  try {
+    mkdirSync(join(cfg, 'storages'), { recursive: true });
+    writeFileSync(
+      join(cfg, 'storages', 'workspace.json'),
+      JSON.stringify({ global: { archivedSessionIds: ['session-old-1', 'session-old-2'] } }),
+      'utf8',
+    );
+    const archived = si.archivedSessionIds(cfg);
+    assert.equal(archived.has('session-old-1'), true, '归档表读不到');
+    assert.equal(archived.has('session-new'), false);
+  } finally {
+    rmSync(cfg, { recursive: true, force: true });
+  }
+
   const state = {
     enabled: true,
     trigger: 'turn',
@@ -1424,8 +1451,333 @@ await okAsync('视图上下文：工具按调用方会话/工作区过滤，不�
   const graph = JSON.parse(readFileSync(join(storeRoot, 'graph.json'), 'utf8'));
   const nodeA = graph.nodes.find((node) => node.text.includes('部署失败'));
   assert.ok(nodeA, 'A 的节点没写进去');
-  assert.deepEqual(nodeA.scope, { w: 'ws-a', s: 'session-A' });
+  assert.deepEqual(nodeA.scope, { w: 'ws-a', wp: resolve(wsA), s: 'session-A' });
   rmSync(root, { recursive: true, force: true });
+});
+
+/* ── 10b. 指定工作区 / 会话：路径身份与待导入判定 ───────────────── */
+await okAsync('filterView 按工作区全路径区分同名目录', async () => {
+  const { filterView } = await mod('../lib/graph.js');
+  const graph = {
+    nodes: [
+      { id: 'x1', scope: { w: 'ws-a', wp: 'D:/x/ws-a', s: 's1' } },
+      { id: 'y1', scope: { w: 'ws-a', wp: 'C:/y/ws-a', s: 's2' } },
+      { id: 'y2', scope: { w: 'ws-a', s: 's3' } },
+      { id: 'z1', scope: { w: 'ws-b', wp: 'D:/x/ws-b', s: 's4' } },
+    ],
+    edges: [
+      { a: 'x1', b: 'y1', s: 0.5 },
+      { a: 'x1', b: 'z1', s: 0.4 },
+    ],
+  };
+  const ids = (view) => view.nodes.map((node) => node.id).sort();
+  assert.deepEqual(ids(filterView(graph, 'workspace', { workspacePath: 'D:\\x\\ws-a' })), ['x1']);
+  assert.deepEqual(
+    ids(filterView(graph, 'workspace', { workspacePath: 'C:/y/ws-a', sessionCwds: new Map([['s3', 'C:/y/ws-a']]) })),
+    ['y1', 'y2'],
+    '位置未知的旧节点按会话归属补位',
+  );
+  assert.deepEqual(ids(filterView(graph, 'workspace', { workspaceId: 'ws-a' })), ['x1', 'y1', 'y2'], '只给 basename 时保留旧行为');
+  assert.equal(filterView(graph, 'workspace', { workspacePath: 'D:/x/ws-a' }).edges.length, 0, '边必须跟着节点一起裁掉');
+});
+
+await okAsync('catalog 把同一 basename 的两个工作区分开，并数出待导入会话', async () => {
+  const { buildCatalog } = await mod('../lib/catalog.js');
+  const graph = {
+    nodes: [
+      { id: 'a1', scope: { w: 'ws-a', wp: 'D:/x/ws-a', s: 's1' } },
+      { id: 'b1', scope: { w: 'ws-a', wp: 'C:/y/ws-a', s: 's2' } },
+    ],
+    edges: [],
+  };
+  const rows = [
+    { id: 's1', header: { cwd: 'D:\\x\\ws-a', title: '已有会话', createdAt: 1 } },
+    { id: 's2', header: { cwd: 'C:\\y\\ws-a', title: '已归档', createdAt: 2, archived: true } },
+    { id: 's3', header: { cwd: 'D:\\x\\ws-a', title: '待导入会话', createdAt: 3 } },
+    { id: 's4', header: { cwd: 'D:\\x\\ws-a', title: '微信巡检', createdAt: 4 } },
+  ];
+  const cat = buildCatalog(graph, rows);
+  assert.equal(cat.workspaces.length, 2, '同名 basename 必须是两个工作区');
+  const d = cat.workspaces.find((row) => row.path === 'D:\\x\\ws-a');
+  const c = cat.workspaces.find((row) => row.path === 'C:\\y\\ws-a');
+  assert.equal(d.nodes, 1);
+  assert.equal(c.nodes, 1);
+  assert.deepEqual(d.sessions.map((row) => row.id).sort(), ['s1', 's3', 's4']);
+  assert.deepEqual(d.importable.map((row) => row.id), ['s3'], '待导入=空图+未归档+非无头');
+  assert.equal(c.importable.length, 0, '归档会话不算待导入');
+  assert.deepEqual(buildCatalog(graph, rows, { skip: ['s3'] }).workspaces.find((row) => row.path === 'D:\\x\\ws-a').importable, [], '跳过的空会话不再算待导入');
+  assert.deepEqual(
+    buildCatalog(graph, rows, { imported: ['s3'] }).workspaces.find((row) => row.path === 'D:\\x\\ws-a').importable,
+    [],
+    '账本里已导过的会话（节点全被合并也算）不再算待导入',
+  );
+  const archiveRow = [{ id: 's9', header: { cwd: 'D:\\x\\ws-a', title: '归档只写在 workspace.json', createdAt: 9 } }];
+  const cat2 = buildCatalog(graph, archiveRow, { archived: ['s9'] });
+  const ws2 = cat2.workspaces.find((row) => row.path === 'D:\\x\\ws-a');
+  assert.equal(ws2.sessions[0].archived, true, 'sessionQuery 的 header.archived 不可靠，必须认 workspace.json 的归档表');
+  assert.equal(ws2.importableCount, 0);
+});
+
+await okAsync('批量导入只挑未归档、未入图、非子 agent/无头的会话', async () => {
+  const { pickImportTargets } = await mod('../lib/importer.js');
+  const graph = { nodes: [{ id: 'n1', scope: { s: 's1' } }], edges: [] };
+  const rows = [
+    { id: 's1', header: { cwd: 'D:/w', title: '已有', createdAt: 1 } },
+    { id: 's2', header: { cwd: 'D:/w', title: '新会话', createdAt: 2 } },
+    { id: 's3', header: { cwd: 'D:/w', title: '归档了', createdAt: 3, archived: true } },
+    { id: 's4', header: { cwd: 'D:/w', title: '子 agent', createdAt: 4, delegationDepth: 1 } },
+    { id: 's5', header: { cwd: 'D:/w', title: '微信巡检', createdAt: 5 } },
+    { id: 's6', header: { cwd: 'C:/other', title: '另一个工作区', createdAt: 6 } },
+  ];
+  const all = pickImportTargets(graph, rows, { allWorkspaces: true });
+  assert.deepEqual(all.map((row) => row.id), ['s2', 's6']);
+  const oneWs = pickImportTargets(graph, rows, { workspacePath: 'D:\\w' });
+  assert.deepEqual(oneWs.map((row) => row.id), ['s2']);
+  assert.deepEqual(pickImportTargets(graph, rows, { allWorkspaces: true, skip: ['s2'] }).map((row) => row.id), ['s6']);
+  assert.deepEqual(
+    pickImportTargets(graph, rows, { allWorkspaces: true, archived: new Set(['s2']) }).map((row) => row.id),
+    ['s6'],
+    'workspace.json 的归档表也要拦住',
+  );
+  const oneSession = pickImportTargets(graph, rows, { sessionId: 's3' });
+  assert.deepEqual(oneSession.map((row) => row.id), ['s3'], '显式指定会话时允许含归档');
+});
+
+await okAsync('页面带工作区/会话选项栏与空图导入提示', async () => {
+  const { renderPage } = await mod('../lib/page.js');
+  const html = renderPage({
+    view: 'global',
+    live: {
+      api: '/api/dsh-starmap/view',
+      galaxyUrl: '/api/dsh-starmap/galaxy.js',
+      catalog: '/api/dsh-starmap/catalog',
+      importApi: '/api/dsh-starmap/import',
+    },
+  });
+  assert.match(html, /id="picker"/);
+  assert.match(html, /id="wsSelect"/);
+  assert.match(html, /id="sessSelect"/);
+  assert.match(html, /id="importBtn"/);
+  assert.ok(html.includes('"catalog":"'), '页面 boot 没带上目录接口');
+  assert.ok(html.includes('/api/dsh-starmap/catalog'), '目录接口地址不对');
+});
+
+await okAsync('页面脚本会拉目录、驱动选项栏、空图时给导入入口', async () => {
+  const app = readFileSync(new URL('../lib/app.js', import.meta.url), 'utf8');
+  assert.match(app, /state\.live\.catalog/, 'app.js 没拉 /catalog');
+  assert.match(app, /wsSelect/, 'app.js 没接管工作区下拉');
+  assert.match(app, /sessSelect/, 'app.js 没接管会话下拉');
+  assert.match(app, /importBtn/, 'app.js 没接管导入按钮');
+  assert.match(app, /state\.live\.importApi/, 'app.js 没调用 /import');
+});
+
+await okAsync('starmap_import allWorkspaces：跨工作区导入、去重、跳过无头', async () => {
+  const entry = await mod('../lib/index.js');
+  const { addNode, assignClusters } = await mod('../lib/graph.js');
+  const { emptyGraph, saveGraph } = await mod('../lib/store.js');
+  const root = mkdtempSync(join(tmpdir(), 'starmap-bulk-'));
+  try {
+    const storeRoot = join(root, 'store');
+    const wsA = join(root, 'ws-a');
+    const wsB = join(root, 'ws-b');
+    mkdirSync(wsA, { recursive: true });
+    mkdirSync(wsB, { recursive: true });
+
+    const message = (text) => ({ content: [{ type: 'text', text }] });
+    const sessions = {
+      sA1: {
+        header: { id: 'sA1', cwd: wsA, title: 'A 新会话', createdAt: 1000, delegationDepth: 0 },
+        events: [
+          { type: 'user/message', data: { message: message('今天部署失败了，有点焦虑，排查到半夜才找到是端口占用。') } },
+          { type: 'assistant/message', data: { message: message('先看端口占用，再重启服务，问题已经解决，可以睡了。') } },
+        ],
+      },
+      sA2: {
+        header: { id: 'sA2', cwd: wsA, title: 'A 已入图', createdAt: 900, delegationDepth: 0 },
+        events: [{ type: 'user/message', data: { message: message('这条不该再导一次。') } }],
+      },
+      sB1: {
+        header: { id: 'sB1', cwd: wsB, title: 'B 新会话', createdAt: 1100, delegationDepth: 0 },
+        events: [
+          { type: 'user/message', data: { message: message('换了个工作区，先把环境搭起来，下午写代码。') } },
+          { type: 'assistant/message', data: { message: message('环境搭好了，依赖也装完，明天继续。') } },
+        ],
+      },
+      sBad: {
+        header: { id: 'sBad', cwd: wsA, title: '微信巡检', createdAt: 1200, delegationDepth: 0 },
+        events: [{ type: 'user/message', data: { message: message('headless 微信有新消息。') } }],
+      },
+    };
+    const query = {
+      async listSessions() {
+        return Object.values(sessions).map((row) => ({ id: row.header.id, header: row.header }));
+      },
+      async readSession(id) {
+        return sessions[id] ?? null;
+      },
+    };
+
+    const specs = new Map();
+    const ctx = {
+      tools: { register: (spec) => specs.set(spec.name, spec) },
+      on() {},
+      logger: { warn() {}, info() {} },
+      get(name) {
+        return name === 'sessionQuery' ? query : null;
+      },
+    };
+    entry.apply(ctx, { defineToolOverride: (spec) => spec, storeRoot, workspaceRoot: wsA });
+
+    const seeded = emptyGraph(0);
+    addNode(seeded, { text: 'A 的旧事件已经在图里', ts: 900, scope: { w: 'ws-a', wp: wsA, s: 'sA2' } });
+    assignClusters(seeded);
+    saveGraph(storeRoot, seeded);
+
+    const execA = { agent: { session: { id: 'session-A', header: { cwd: wsA, delegationDepth: 0 } } } };
+    const tool = specs.get('starmap_import');
+    assert.ok(tool, '缺 starmap_import');
+
+    const result = await tool.execute({ allWorkspaces: true }, execA);
+    assert.match(result.detail, /导入完成：2 场/, result.detail);
+
+    const graph = JSON.parse(readFileSync(join(storeRoot, 'graph.json'), 'utf8'));
+    const a = graph.nodes.find((node) => node.scope && node.scope.s === 'sA1');
+    const b = graph.nodes.find((node) => node.scope && node.scope.s === 'sB1');
+    assert.ok(a, 'A 工作区没导入');
+    assert.ok(b, 'B 工作区没导入');
+    assert.equal(a.scope.w, 'ws-a');
+    assert.equal(a.scope.wp, wsA);
+    assert.equal(b.scope.w, 'ws-b');
+    assert.equal(b.scope.wp, wsB);
+    assert.ok(!graph.nodes.some((node) => node.scope && node.scope.s === 'sBad'), '微信无头会话不该进图');
+    assert.ok(!graph.nodes.some((node) => node.scope && node.scope.s === 'sA2' && String(node.text).includes('不该再导')), '已入图会话被重复导入');
+
+    const again = await tool.execute({ allWorkspaces: true }, execA);
+    assert.match(again.detail, /没有需要导入/, again.detail);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await okAsync('HTTP 目录与补导入：/catalog 看得到空工作区，/import 写回后计数增加', async () => {
+  const entry = await mod('../lib/index.js');
+  const { addNode, assignClusters } = await mod('../lib/graph.js');
+  const { emptyGraph, saveGraph } = await mod('../lib/store.js');
+  const root = mkdtempSync(join(tmpdir(), 'starmap-api-'));
+  try {
+    const storeRoot = join(root, 'store');
+    const wsA = join(root, 'ws-a');
+    const wsB = join(root, 'ws-b');
+    mkdirSync(wsA, { recursive: true });
+    mkdirSync(wsB, { recursive: true });
+
+    const message = (text) => ({ content: [{ type: 'text', text }] });
+    const sessions = {
+      s1: {
+        header: { id: 's1', cwd: wsA, title: 'A 待导入', createdAt: 1000, delegationDepth: 0 },
+        events: [
+          { type: 'user/message', data: { message: message('今天把接口写完了，晚上跑了测试，都通过了。') } },
+          { type: 'assistant/message', data: { message: message('测试全绿，收工。') } },
+        ],
+      },
+      s3: {
+        header: { id: 's3', cwd: wsA, title: 'A 空会话', createdAt: 900, delegationDepth: 0 },
+        events: [],
+      },
+      s2: {
+        header: { id: 's2', cwd: wsB, title: 'B 已有', createdAt: 1100, delegationDepth: 0 },
+        events: [{ type: 'user/message', data: { message: message('这条已经入图了。') } }],
+      },
+    };
+    const query = {
+      async listSessions() {
+        return Object.values(sessions).map((row) => ({ id: row.header.id, header: row.header }));
+      },
+      async readSession(id) {
+        return sessions[id] ?? null;
+      },
+    };
+
+    const seeded = emptyGraph(0);
+    addNode(seeded, { text: 'B 的旧事件', ts: 1100, scope: { w: 'ws-b', wp: wsB, s: 's2' } });
+    assignClusters(seeded);
+    saveGraph(storeRoot, seeded);
+
+    const routes = [];
+    const ctx = {
+      tools: { register() {} },
+      on() {},
+      logger: { warn() {}, info() {} },
+      get(name) {
+        return name === 'sessionQuery' ? query : null;
+      },
+      inject(names, cb) {
+        cb({
+          effect(fn) {
+            fn();
+          },
+          webServer: {
+            register(spec) {
+              routes.push(spec);
+              return () => {};
+            },
+          },
+        });
+      },
+    };
+    entry.apply(ctx, { defineToolOverride: (spec) => spec, storeRoot, workspaceRoot: wsA });
+
+    const call = async (path, url, method, body) => {
+      const route = routes.find((row) => row.path === path);
+      assert.ok(route, `缺路由 ${path}`);
+      const res = {
+        code: 0,
+        headers: {},
+        body: '',
+        writeHead(code, headers) {
+          this.code = code;
+          this.headers = headers || {};
+        },
+        end(payload) {
+          this.body = String(payload ?? '');
+        },
+      };
+      const request = {
+        url,
+        method: method || 'GET',
+        async *[Symbol.asyncIterator]() {
+          if (body) yield Buffer.from(JSON.stringify(body));
+        },
+      };
+      await route.handler(request, res);
+      return res;
+    };
+
+    const catRes = await call('/api/dsh-starmap/catalog', '/api/dsh-starmap/catalog?cwd=' + encodeURIComponent(wsA));
+    assert.equal(catRes.code, 200, catRes.body);
+    const cat = JSON.parse(catRes.body);
+    assert.equal(cat.ok, true);
+    assert.equal(cat.workspaces.length, 2, '目录必须同时列出 A / B 两个工作区');
+    const aRow = cat.workspaces.find((row) => row.path === wsA);
+    const bRow = cat.workspaces.find((row) => row.path === wsB);
+    assert.equal(aRow.importableCount, 2);
+    assert.equal(bRow.importableCount, 0);
+    assert.equal(bRow.nodes, 1);
+
+    const impRes = await call('/api/dsh-starmap/import', '/api/dsh-starmap/import', 'POST', { workspace: wsA });
+    assert.equal(impRes.code, 200, impRes.body);
+    const imp = JSON.parse(impRes.body);
+    assert.equal(imp.ok, true, imp.detail);
+    assert.equal(imp.imported, 1, imp.detail);
+
+    const catRes2 = await call('/api/dsh-starmap/catalog', '/api/dsh-starmap/catalog?cwd=' + encodeURIComponent(wsA));
+    const cat2 = JSON.parse(catRes2.body);
+    const aRow2 = cat2.workspaces.find((row) => row.path === wsA);
+    assert.ok(aRow2.nodes > 0, '导入后目录里 A 的节点数必须增加');
+    assert.equal(aRow2.importableCount, 0, '导入后不再显示待导入（空会话也不能反复问）');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 /* ── 11. 文档口径：简介必须跟实现同步 ─────────────────────────── */
@@ -1454,7 +1806,7 @@ ok('文档口径与实现一致（桥候选/双路切分/三道闸/三级心境�
   assert.ok(!readme.includes('桥候选（顿悟）**没做**'), 'README 还写着「桥候选没做」');
   assert.ok(!readme.includes('双时间尺度'), 'README 还留着旧「双时间尺度」闸一');
   assert.ok(!budget.includes('不会自动跟踪每条消息'), 'token-budget 还没写自动导入');
-  assert.match(readme, /486\//, 'README 的情绪条数还是旧快照');
+  assert.match(readme, /499\//, 'README 的情绪条数还是旧快照');
 });
 
 /* ── 汇总 ───────────────────────────────────────────────────────── */

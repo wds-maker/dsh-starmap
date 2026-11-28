@@ -6,6 +6,34 @@
 
 ---
 
+## 0.9.5 — 2026-11-28
+
+**主题：按路径看指定工作区 / 指定会话；空图能就地补导入。**
+
+### 新增
+- **工作区 / 会话选项栏**：意识海页面顶部新增两级下拉，工作区列出本机全部工作区（事件数 / 待导入数），选中后列出该工作区全部会话（事件数 / 归档标记）。再也不用靠「当前会话」猜。
+- **`GET /api/dsh-starmap/catalog`**：目录接口，按工作区/会话汇总节点数与可导入会话；`lib/catalog.js` 是纯函数，可直接测。
+- **`POST /api/dsh-starmap/import`**：空视图里的「导入」按钮走这里；工作区空图导该工作区、会话空图只导这一场，两次点击确认，本地切分不花 token。
+- **`starmap_import` 扩参**：`allWorkspaces:true` 导全机所有工作区；`workspace=<绝对路径>` 指定工作区；`session=<id>` 只导一场；已入图/已归档/子 agent/微信无头/空会话自动跳过。
+- **`starmap_viz` 扩参**：`view=global/workspace/session` + `workspace` / `session`，导出对应视图的 HTML（并修掉 `args.view` 未声明的老 bug）。
+- **路径身份**：节点 `scope` 增加 `wp`（工作区全路径）；`filterView` 优先按 `wp` 精确匹配，旧节点按会话 `cwd` 补位。同名目录（`C:\...\default-workspace` 与 `D:\...\default-workspace`）不再串台。
+- **`autoimport.json` 增加 `skipped`**：太短/空会话只问一次，不再反复显示「待导入」。账本里已导过的会话即使事件全被合并（节点数为 0）也不再算待导入。
+
+### 修复
+- **归档判定不可靠**：`sessionQuery` 返回的 `header.archived` 实测拿不到归档标记；改读 `<DSH_HOME>/storages/workspace.json` 的 `global.archivedSessionIds`。不做这一步会把 64 场（含 135 场里的归档）都当成「未归档」。
+- **用户消息被整段丢掉**：`user/message` 的正文在 `data.content`，老代码只读 `data.message.content`（那是 assistant 的位置），导致只导进助手叙述。`buildSessionText` / `textOfMessage` 现在同时认两种布局。
+- **空会话反复问**：导入时把太短/空会话记进 `skipped`；目录与选会话都跳过它。
+- **视图接口的旧节点**：显式按路径过滤时用会话 `cwd` 补位；只有请求 basename 时才保留旧口径兜底。
+
+### 数据
+- 本机一次性补导入：190 场会话中 135 场归档、19 场微信/无头、若干空 seed；最终 15 场入图（99 段，新建 93 / 合并 6），全局图 630 节点 / 2965 边 / 110 场会话。其余零字会话记入 `skipped`。
+- `graph.json` schema 只增 `scope.wp`，旧节点不迁移也能被会话 `cwd` 映射。
+
+### 测试
+- 85 → **92** 条：路径同名隔离、目录待导入、选会话规则、HTTP catalog/import、空会话 skip、页面选项栏与脚本守卫、消息双布局。
+
+---
+
 ## 0.9.4 — 2026-11-28
 
 **主题：修视图串台——工作区/会话视图按「调用方自己的」上下文过滤。**

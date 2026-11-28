@@ -906,8 +906,8 @@ agent/disposed ──────┴─→ runSessionImport(ctx, opts, kind, pay
 
 ### 症状
 - DSH 浮窗切「工作区 / 会话」都是空；「全局」有 526 条。
-- `GET /api/dsh-starmap/view?view=workspace` 返回 `workspaceId=Downloads`、`activeSession=session-9d320407-...`、`stats.nodes=0`，但全库确实是 526。
-- `starmap_state view=workspace` 不传 `cwd` 也空；传绝对 `cwd=D:/Documents/deepseek-harness/default-workspace` 立刻恢复 526。
+- `GET /api/dsh-starmap/view?view=workspace` 返回 `workspaceId=Downloads`、`activeSession=session-…`、`stats.nodes=0`，但全库确实是 526。
+- `starmap_state view=workspace` 不传 `cwd` 也空；传绝对 `cwd=D:/work/project` 立刻恢复 526。
 
 ### 根因（四个叠在一起）
 1. **模块级单例**：`activeCwd/activeSessionId` 被 `agent/created` 谁最后创建谁覆盖。一个 `Downloads` 的后台会话把「当前」改掉了；工具与 Web 路由都拿它当真相。
@@ -928,11 +928,11 @@ agent/disposed ──────┴─→ runSessionImport(ctx, opts, kind, pay
 修复前：
 ```bash
 curl http://127.0.0.1:<port>/api/dsh-starmap/view?view=workspace
-# {"workspaceId":"Downloads","activeSession":"session-9d32...","stats":{"nodes":0,...}}
+# {"workspaceId":"Downloads","activeSession":"session-…","stats":{"nodes":0,...}}
 ```
 修复后：
 ```bash
-curl 'http://127.0.0.1:<port>/api/dsh-starmap/view?view=workspace&cwd=D:/Documents/deepseek-harness/default-workspace'
+curl 'http://127.0.0.1:<port>/api/dsh-starmap/view?view=workspace&cwd=D:/work/project'
 # workspaceId=default-workspace, nodes=526
 curl 'http://127.0.0.1:<port>/api/dsh-starmap/view?view=session&session=<当前会话id>&cwd=<当前cwd>'
 # 只返回该会话；没有事件时 nodes=0 且 emptyReason=no-events
