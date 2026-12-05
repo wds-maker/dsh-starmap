@@ -2281,6 +2281,26 @@ await okAsync('hook：世界目录摄入记忆 home，写盘且幂等', async ()
     assert.equal(GATE.lo, 0.28);
   });
 
+  await okAsync('混合召回：同语料余弦基线被减掉（对比式归一化）', async () => {
+    const { recall } = await mod('../lib/recall.js');
+    const { quantize } = await mod('../lib/embed.js');
+    const g = emptyGraph(Date.now());
+    const topics = ['春夏秋冬', '东南西北', '金木水火', '甲乙丙丁', '子丑寅卯', '辰巳午未', '申酉戌亥', '风雨雷电'];
+    const nodes = topics.map((text) => addNode(g, { text, ts: Date.now() }).node);
+    const at = (cos) => [cos, Math.sqrt(Math.max(0, 1 - cos * cos))];
+    const emb = { model: 'x', dim: 2, items: {} };
+    nodes.forEach((n, i) => {
+      // 前 4 条余弦 0.55，后 4 条 0.45；均值 0.5
+      emb.items[n.id] = quantize(at(i < 4 ? 0.55 : 0.45));
+    });
+    const out = recall(g, { query: '完全无关的问题', queryVec: [1, 0], k: 8 }, { emb, reinforce: false });
+    const byId = new Map(out.hits.map((h) => [h.id, h.vecSim]));
+    const relevant = nodes.slice(0, 4).map((n) => byId.get(n.id));
+    const noise = nodes.slice(4).map((n) => byId.get(n.id));
+    assert.ok(relevant.every((x) => x !== undefined && Math.abs(x - 0.6) < 0.05), `relevant=${relevant}`);
+    assert.ok(noise.every((x) => x !== undefined && Math.abs(x - 0.4) < 0.05), `noise=${noise}`);
+  });
+
   await okAsync('混合召回端到端：本地假 Ollama → 写入即补向量 → 召回不再报向量不可用', async () => {
     const { createServer } = await import('node:http');
     const entry = await mod('../lib/index.js');
