@@ -1154,6 +1154,49 @@ await okAsync('reglow 工具：补情绪 → 重算校准 → 重连边（模型
   }
 });
 
+await okAsync('reglow：有情绪但缺 conf 的新节点也算待补（切分路径不带 c）', async () => {
+  const entry = await mod('../lib/index.js');
+  const { emptyGraph, saveGraph } = await mod('../lib/store.js');
+  const { addNode } = await mod('../lib/graph.js');
+  const dir = mkdtempSync(join(tmpdir(), 'starmap-reglow-conf-'));
+  try {
+    const home = join(dir, 'home');
+    const g = emptyGraph(0);
+    // 有情绪词 → glowOf 会给非零 raw，模拟「切分已给情绪、但没给 conf」的新节点
+    addNode(g, { text: '服务器炸了 特别焦虑 排查了一夜', ts: Date.now(), ctx: 's' }, { edgeBudget: 4 });
+    assert.ok(g.nodes[0].glow.raw.some((v) => Math.abs(v) > 1e-9), '样本应有非零情绪');
+    assert.equal(Number.isFinite(g.nodes[0].glow.conf), false, '样本本身不该有 conf');
+    saveGraph(home, g);
+
+    const tools = [];
+    const ctx = {
+      tools: { register: (spec) => tools.push(spec) },
+      on() {},
+      logger: { warn() {}, info() {} },
+      get() {
+        return null;
+      },
+      agentDefaultModel: { currentSelection: () => ({ provider: 'mock', model: 'mock' }) },
+      __starmapModel: async (_ctx, input) => {
+        const items = JSON.parse(input.user);
+        return { ok: true, text: JSON.stringify({ items: items.map((it) => ({ i: it.i, v: 0.4, a: 0.2, d: 0.3, t: 0.1, c: 0.7 })) }) };
+      },
+    };
+    entry.apply(ctx, { defineToolOverride: (spec) => spec, workspaceRoot: dir, home: 'home', globalStore: false });
+    const tool = tools.find((spec) => spec.name === 'starmap_reglow');
+    assert.ok(tool, '缺 starmap_reglow 工具');
+
+    const dry = await tool.execute({ cwd: dir, dryRun: true });
+    assert.match(dry.detail, /待补 1/, `缺 conf 的节点应算待补，实际：${dry.detail}`);
+    const out = await tool.execute({ cwd: dir });
+    assert.equal(out.ok, true, out.detail);
+    const after = (await import('../lib/store.js')).loadGraph(home).graph;
+    assert.equal(after.nodes[0].glow.conf, 0.7, '补完要落 conf');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /* ── 7b. 自动导入的账本与门禁 ───────────────────────────────────── */
 await okAsync('自动导入：屏蔽判定、去重、触发匹配、成本记账', async () => {
   const si = await mod('../lib/session-import.js');
