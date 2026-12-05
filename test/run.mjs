@@ -526,6 +526,18 @@ if (recallMod === null) {
     assert.match(out.hits[0].text, /服务器/);
   });
 
+  // 温度太小时 Gumbel 噪声会压过确定性分：同一线索只要换个情境，
+  // 最该想起的那件事就可能被挤出 top1。默认值必须稳到「换情境也命中」。
+  ok('默认采样温度要稳：同线索换情境，直接命中仍须排第一', () => {
+    const misses = [];
+    for (let i = 0; i < 40; i += 1) {
+      const g = makeGraph();
+      const out = recall(g, { query: '服务器 焦虑', k: 3, ctx: `stab|${i}`, now: 10 * 3600000, reinforce: false });
+      if (!/服务器/.test(out.hits[0]?.text ?? '')) misses.push(i);
+    }
+    assert.deepEqual(misses, [], `以下情境 top1 跑偏：${misses.join(',')}`);
+  });
+
   ok('部分线索也要压住联想（凸组合，不是加法）', () => {
     const g = makeGraph();
     const out = recall(g, { query: '焦虑 排查', k: 3, ctx: 'x', now: 10 * 3600000, reinforce: false });

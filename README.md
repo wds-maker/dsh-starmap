@@ -300,7 +300,7 @@ resistanceMax: 1.0
 resistanceK: 0.35
 edgeBudget: 4              # 每条记忆保留的边数，别调大
 confirmNeeded: 3           # k-of-n 的 k
-seedGamma: 3.0             # 采样温度：越大越稳（接近 argmax），越小越发散
+seedGamma: 10.0            # 采样温度：越大越稳（接近 argmax），越小越发散
 edgeGamma: 1.6
 moodHalfLifeHours: 30      # 负向情绪的基础半衰期（正向自动 ÷3）
 moodClamp: 0.85            # 情感负载阈值，超过就夹紧
