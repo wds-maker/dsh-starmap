@@ -9,10 +9,10 @@
 
 | 项 | 值 |
 |---|---|
-| 包名 / 版本 | `dsh-starmap` / **0.9.5** |
+| 包名 / 版本 | `dsh-starmap` / **0.10.0** |
 | 类型 | DSH Host 插件（bundle，带 `cordis.patch.yml`），另带一个 Web 客户端模块 |
 | 入口 | `lib/index.js` → `export const name / inject / apply` |
-| 工具 | **12 个** `starmap_*`（测试钉死这个数） |
+| 工具 | **13 个** `starmap_*`（测试钉死这个数） |
 | 数据 | `<DSH_HOME>/starmap/graph.json`（物化视图）+ `events/<sid>.jsonl`（每会话日志）+ `autoimport.json`（自动导入账本） |
 | 测试 | `node test/run.mjs` → **92 条断言**，全绿才算完 |
 | 运行时依赖 | **零**。仅两个可选 import（`dsh-tools` / `dsh-llm`），失败只 warn |
@@ -60,14 +60,14 @@ lib/
   page.js            HTML 外壳 + CSS + 内联/外链
   client.js          DSH 浮窗（✦ / iframe / 自动导入开关按钮）
   viz.js             数据面 + 自包含 HTML 导出
-  index.js           apply()：12 个工具 + 钩子 + 路由
+  index.js           apply()：13 个工具 + 钩子 + 路由
 ```
 
 依赖方向单向：`index → {recall,gates,graph,viz,store,session-import} → {emotion,text}`，**没有循环**。
 
 ---
 
-## 3. 工具面（12 个）
+## 3. 工具面（13 个）
 
 | 工具 | 用途 |
 |---|---|
@@ -79,9 +79,10 @@ lib/
 | `starmap_bridges` | 桥候选（顿悟）：光晕像、无边、3–5 跳 |
 | `starmap_relink` | 按边预算全图重连（导入后必跑，O(N²) 本地） |
 | `starmap_reglow` | 模型补情绪（不动文本/权重） |
-| `starmap_import` | 批量导历史会话（默认本地切分）；`allWorkspaces` / `workspace` / `session` 三种范围 |
+| `starmap_import` | 批量导历史会话（默认模型切分）；`allWorkspaces` / `workspace` / `session` 三种范围 |
 | `starmap_autoimport` | **自动导入开关**：status/on/off/trigger/now/forget |
-| `starmap_absorb` | 把一段材料切成事件写入（模型优先） |
+| `starmap_absorb` | 把一段材料切成事件写入（模型切分，失败不写） |
+| `starmap_expand` | 展开归档摘要星，把 children 放回召回 |
 | `starmap_viz` | 导出自包含 HTML |
 
 ---
@@ -103,7 +104,8 @@ agent/disposed       emit     agent 卸载 → 收尾导入
 
 ```
 开关/trigger/去重表 → 读会话 readSession → 三路屏蔽（标题/路径/正文特征）
-→ minChars 门槛 → segment()（模型优先，失败回退本地）→ addNode → commit → 记账
+→ minChars 门槛 → segment()（模型切分，失败不写、记 pending 重试）
+→ scoreEvents()（切分后打分，只读事实轨）→ addNode(w0/silent/salience) → commit → 记账
 ```
 
 账本在 `autoimport.json`：`enabled`（默认 false）、`trigger`（默认 turn）、

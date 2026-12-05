@@ -1288,11 +1288,11 @@ await okAsync('apply 在 mock ctx 上注册全部工具并挂上会话钩子', a
     logger: { warn() {}, info() {} },
   };
   entry.apply(ctx, { defineToolOverride: (spec) => spec });
-  assert.equal(tools.length, 12, `工具数变了：期望 12，实际 ${tools.length}。增删工具时必须同步改这里和三份文档`);
+  assert.equal(tools.length, 13, `工具数变了：期望 13，实际 ${tools.length}。增删工具时必须同步改这里和四份文档`);
   const names = tools.map((t) => t.name);
   for (const expected of ['starmap_write', 'starmap_recall', 'starmap_state', 'starmap_sweep', 'starmap_ablate',
     'starmap_bridges', 'starmap_relink', 'starmap_reglow', 'starmap_import', 'starmap_absorb', 'starmap_viz',
-    'starmap_autoimport']) {
+    'starmap_autoimport', 'starmap_expand']) {
     assert.ok(names.includes(expected), `缺工具 ${expected}`);
   }
   assert.equal(typeof hooks['agent/created'], 'function', '缺 agent/created（会话开始维护）');
@@ -1637,7 +1637,8 @@ await okAsync('starmap_import allWorkspaces：跨工作区导入、去重、跳�
     const tool = specs.get('starmap_import');
     assert.ok(tool, '缺 starmap_import');
 
-    const result = await tool.execute({ allWorkspaces: true }, execA);
+    // 这个 fixture 没有模型桩：显式走 local（真实默认是 model，另有专门用例覆盖）
+    const result = await tool.execute({ allWorkspaces: true, mode: 'local' }, execA);
     assert.match(result.detail, /导入完成：2 场/, result.detail);
 
     const graph = JSON.parse(readFileSync(join(storeRoot, 'graph.json'), 'utf8'));
@@ -1652,7 +1653,7 @@ await okAsync('starmap_import allWorkspaces：跨工作区导入、去重、跳�
     assert.ok(!graph.nodes.some((node) => node.scope && node.scope.s === 'sBad'), '微信无头会话不该进图');
     assert.ok(!graph.nodes.some((node) => node.scope && node.scope.s === 'sA2' && String(node.text).includes('不该再导')), '已入图会话被重复导入');
 
-    const again = await tool.execute({ allWorkspaces: true }, execA);
+    const again = await tool.execute({ allWorkspaces: true, mode: 'local' }, execA);
     assert.match(again.detail, /没有需要导入/, again.detail);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -1793,7 +1794,7 @@ ok('文档口径与实现一致（桥候选/双路切分/三道闸/三级心境�
   // 简介必须写清「已经做了」的能力
   assert.match(readme, /桥候选/, 'README 没提桥候选');
   assert.match(readme, /本地「预测-误差」/, 'README 没写本地切分路径');
-  assert.match(readme, /12 个 `starmap_\*` 工具/, 'README 没写 12 个工具');
+  assert.match(readme, /13 个 `starmap_\*` 工具/, 'README 没写 13 个工具');
   assert.match(readme, /session \/ workspace \/ global/, 'README 没写三级心境');
   assert.match(readme, /三层人格/, 'README 没写三层人格');
   assert.match(pkg.description, /桥候选|切分/, 'package.json 简介没提桥候选/切分');
@@ -1808,6 +1809,540 @@ ok('文档口径与实现一致（桥候选/双路切分/三道闸/三级心境�
   assert.ok(!budget.includes('不会自动跟踪每条消息'), 'token-budget 还没写自动导入');
   assert.match(readme, /499\//, 'README 的情绪条数还是旧快照');
 });
+
+/* ── 12. M1 记忆域：事件 → 差量 ────────────────────────────────── */
+{
+  const { addNode } = await mod('../lib/graph.js');
+  const { recall } = await mod('../lib/recall.js');
+  const { emptyGraph } = await mod('../lib/store.js');
+  const fresh = () => emptyGraph(Date.now());
+  const legacy = () => ({
+    id: 'e_9999',
+    t0: Date.now(),
+    t1: Date.now(),
+    text: '老节点：今天下了雨',
+    ctx: '',
+    tok: ['老节点', '今天', '下雨'],
+    glow: { raw: [0, 0, 0, 0], spread: 0.6, z: [0, 0, 0, 0] },
+    w0: 1,
+    w: 1,
+    hits: 1,
+    recalls: 0,
+    confirms: [],
+    touched: Date.now(),
+    cluster: 0,
+    level: 'short',
+    silent: false,
+    scope: {},
+  });
+
+  ok('M1 节点默认域：世界/观察/真实/事实/活跃', () => {
+    const g = fresh();
+    const { node } = addNode(g, { text: '下午在图书馆把那篇论文看完了' });
+    assert.equal(node.domain, 'world');
+    assert.equal(node.agency, 'observed');
+    assert.equal(node.worldline, 'real');
+    assert.equal(node.layer, 'fact');
+    assert.equal(node.state, 'live');
+  });
+
+  ok('M1 自我思考默认进假设层', () => {
+    const g = fresh();
+    const { node } = addNode(g, {
+      text: '想到记忆的基点也许不是事件而是差量',
+      domain: 'self',
+      trace: { mode: 'broad', conf: 0.4 },
+    });
+    assert.equal(node.domain, 'self');
+    assert.equal(node.layer, 'hypothesis');
+    assert.equal(node.trace.mode, 'broad');
+  });
+
+  ok('M1 虚构不和真实合并（假传记不许污染真记忆）', () => {
+    const g = fresh();
+    const { node: real } = addNode(g, { text: '早上在食堂喝了豆浆' });
+    const { node: fiction, merged } = addNode(g, {
+      text: '早上在食堂喝了豆浆',
+      worldline: 'fiction',
+      agency: 'imagined',
+    });
+    assert.equal(merged, false, '虚构事件被并进了真实节点');
+    assert.equal(real.hits, 1);
+    assert.equal(g.nodes.length, 2);
+    assert.equal(fiction.worldline, 'fiction');
+  });
+
+  ok('M1 跃迁留边：flipFrom 指向上一段思考', () => {
+    const g = fresh();
+    const { node: broad } = addNode(g, {
+      text: '泛泛地想了很多可能性，没有收束',
+      domain: 'self',
+      trace: { mode: 'broad' },
+    });
+    const { node: narrow } = addNode(g, {
+      text: '收束到一个结论：先做记忆域扩展',
+      domain: 'self',
+      trace: { mode: 'narrow', flipFrom: broad.id },
+    });
+    const flip = g.edges.find(
+      (e) => e.kind === 'flip' && ((e.a === broad.id && e.b === narrow.id) || (e.a === narrow.id && e.b === broad.id)),
+    );
+    assert.ok(flip, 'flip 边没建');
+  });
+
+  ok('M1 召回默认不返回虚构层', () => {
+    const g = fresh();
+    addNode(g, { text: '真实：昨天在实验室调通了那个接口' });
+    const { node: fiction } = addNode(g, {
+      text: '虚构：昨天在实验室调通了那个接口',
+      worldline: 'fiction',
+      agency: 'imagined',
+    });
+    const out = recall(g, { query: '实验室 接口 调通', k: 5, reinforce: false });
+    assert.ok(out.hits.length > 0);
+    assert.ok(!out.hits.some((h) => h.id === fiction.id), '虚构节点被召回了');
+  });
+
+  ok('M1 假设层可见但带标记', () => {
+    const g = fresh();
+    const { node } = addNode(g, {
+      text: '假设：记忆的自我延长可能靠跃迁节点实现',
+      domain: 'self',
+      trace: { mode: 'narrow' },
+    });
+    const out = recall(g, { query: '记忆 自我延长 跃迁', k: 5, reinforce: false });
+    const hit = out.hits.find((h) => h.id === node.id);
+    assert.ok(hit, '假设节点没被召回');
+    assert.equal(hit.layer, 'hypothesis');
+  });
+
+  ok('M1 旧节点向后兼容：无域字段按事实层处理', () => {
+    const g = fresh();
+    g.nodes.push(legacy());
+    const out = recall(g, { query: '下雨', k: 3, reinforce: false });
+    const hit = out.hits.find((h) => h.id === 'e_9999');
+    assert.ok(hit, '旧节点没被召回');
+    assert.equal(hit.layer, 'fact');
+    assert.equal(hit.worldline, 'real');
+  });
+}
+
+/* ── 14. 世界 → 记忆 桥 ────────────────────────────────────────── */
+await okAsync('桥：delta 摄入幂等、字段可追溯', async () => {
+  const { ingestDeltas } = await mod('../lib/world-bridge.js');
+  const { emptyGraph } = await mod('../lib/store.js');
+  const dir = mkdtempSync(join(tmpdir(), 'starmap-bridge-'));
+  const T0 = Date.UTC(2026, 11, 2, 8, 0, 0);
+  const file = join(dir, 'deltas.jsonl');
+  const cursorPath = join(dir, 'cursor.json');
+  const delta = (text, at, extra = {}) => ({
+    v: 1,
+    at,
+    text,
+    envId: 'canteen',
+    domain: 'world',
+    agency: 'observed',
+    worldline: 'real',
+    layer: 'fact',
+    red: false,
+    prevId: null,
+    objects: [],
+    salience: 0.6,
+    evidence: [{ source: 'sim', ref: `ref-${text}` }],
+    ...extra,
+  });
+  const rows = [
+    delta('食堂：喝了碗豆浆', T0),
+    delta('食堂：排队打饭', T0 + 3600e3),
+    delta('后轮没控好，过减速带时整个人弹了一下', T0 + 7200e3, { red: true, salience: 0.9 }),
+  ];
+  writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const g = emptyGraph(Date.now());
+
+  const first = ingestDeltas(g, { file, cursorPath });
+  assert.equal(first.added, 3, `第一次摄入应加 3 条，实际 ${first.added}`);
+  assert.equal(g.nodes.length, 3);
+  const node = g.nodes.find((n) => n.text === '食堂：喝了碗豆浆');
+  assert.ok(node, '没找到摄入的节点');
+  assert.equal(node.domain, 'world');
+  assert.equal(node.worldline, 'real');
+  assert.equal(node.layer, 'fact');
+  assert.equal(node.evidence?.[0]?.source, 'sim', '来源链丢了');
+  assert.ok(String(node.ctx).includes('world:'), `ctx 没标世界来源：${node.ctx}`);
+  const redNode = g.nodes.find((n) => n.text.includes('减速带'));
+  assert.equal(redNode?.red, true, '红色标记没带上');
+
+  const second = ingestDeltas(g, { file, cursorPath });
+  assert.equal(second.added, 0, '重读又加了一遍——不幂等');
+  assert.equal(second.merged, 0, '重读触发了合并——不幂等');
+  assert.equal(g.nodes.length, 3);
+
+  writeFileSync(file, JSON.stringify(delta('图书馆：在图书馆看论文', T0 + 10800e3)) + '\n', { flag: 'a' });
+  const third = ingestDeltas(g, { file, cursorPath });
+  assert.equal(third.added, 1, '追加后没摄到新行');
+  assert.equal(g.nodes.length, 4);
+
+  // 文件被重建（offset 超过文件长度）不许崩，从头来
+  writeFileSync(file, JSON.stringify(delta('宿舍：洗漱', T0 + 14400e3)) + '\n');
+  const fourth = ingestDeltas(g, { file, cursorPath });
+  assert.equal(fourth.added, 1, '文件重建后没恢复摄入');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/* ── 15. B 日实例：习惯是一个节点，日期是一串 ─────────────────── */
+{
+  const graphMod = await mod('../lib/graph.js');
+  const { emptyGraph } = await mod('../lib/store.js');
+  const { recall } = await mod('../lib/recall.js');
+  const fresh = () => emptyGraph(Date.now());
+  const DAY = 86400000;
+  const D1 = Date.UTC(2026, 11, 2, 9, 0, 0);
+  const D2 = Date.UTC(2026, 11, 3, 9, 0, 0);
+
+  ok('B 同文本跨月也合并，dates 记下每一次', () => {
+    const g = fresh();
+    const a = graphMod.addNode(g, { text: '食堂：喝了碗豆浆', ts: D1, ctx: 'world:canteen' });
+    const b = graphMod.addNode(g, { text: '食堂：喝了碗豆浆', ts: D2, ctx: 'world:canteen' });
+    const c = graphMod.addNode(g, { text: '食堂：喝了碗豆浆', ts: D1 + 60 * DAY, ctx: 'world:canteen' });
+    assert.equal(a.merged, false);
+    assert.equal(b.merged, true, '第二天没合并');
+    assert.equal(c.merged, true, '两个月后没合并（习惯不该断成碎片）');
+    assert.equal(g.nodes.length, 1);
+    const node = g.nodes[0];
+    assert.equal(node.dates.length, 3, `dates=${JSON.stringify(node.dates)}`);
+    assert.equal(node.lastAt, D1 + 60 * DAY, 'lastAt 没更新');
+  });
+
+  ok('B 按天查：那天发生过什么', () => {
+    const g = fresh();
+    graphMod.addNode(g, { text: '食堂：喝了碗豆浆', ts: D1, ctx: 'world:canteen' });
+    graphMod.addNode(g, { text: '图书馆：还了三本书', ts: D1 + 3600e3, ctx: 'world:library' });
+    graphMod.addNode(g, { text: '宿舍：收拾书包出门', ts: D2, ctx: 'world:dorm' });
+    const rows = graphMod.nodesOnDay(g, '2026-12-02');
+    assert.equal(rows.length, 2, `按天查出了 ${rows.length} 条`);
+  });
+
+  ok('B 旧节点没有 dates 也不崩', () => {
+    const g = fresh();
+    g.nodes.push({
+      id: 'e_9001',
+      t0: D1,
+      t1: D1,
+      text: '老节点：今天下了雨',
+      tok: ['老节点'],
+      glow: { raw: [0, 0, 0, 0], spread: 0.6, z: [0, 0, 0, 0] },
+      w0: 1,
+      w: 1,
+      hits: 1,
+      recalls: 0,
+      confirms: [],
+      touched: D1,
+      cluster: 0,
+      level: 'short',
+      silent: false,
+      scope: {},
+    });
+    const rows = graphMod.nodesOnDay(g, '2026-12-02');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].times, 1);
+  });
+
+  ok('B dates 有上限，不会无限长', () => {
+    const g = fresh();
+    for (let i = 0; i < 150; i += 1) {
+      graphMod.addNode(g, { text: '食堂：喝了碗豆浆', ts: D1 + i * DAY, ctx: 'world:canteen' });
+    }
+    assert.equal(g.nodes.length, 1);
+    assert.ok(g.nodes[0].dates.length <= 120, `dates 无限增长：${g.nodes[0].dates.length}`);
+    assert.ok(g.nodes[0].dates.length >= 100, `dates 削太狠：${g.nodes[0].dates.length}`);
+  });
+
+  ok('B 召回带出「发生过几次」', () => {
+    const g = fresh();
+    graphMod.addNode(g, { text: '食堂：喝了碗豆浆', ts: D1, ctx: 'world:canteen' });
+    graphMod.addNode(g, { text: '食堂：喝了碗豆浆', ts: D2, ctx: 'world:canteen' });
+    graphMod.addNode(g, { text: '图书馆：还了三本书', ts: D1, ctx: 'world:library' });
+    const out = recall(g, { query: '豆浆 食堂', k: 3, reinforce: false });
+    const hit = out.hits.find((h) => h.text.includes('豆浆'));
+    assert.ok(hit, '豆浆没被召回');
+    assert.equal(hit.times, 2);
+    assert.ok(hit.lastAt >= D2);
+  });
+}
+
+/* ── 16. hook 逻辑：世界目录 → 记忆 home ───────────────────────── */
+await okAsync('hook：世界目录摄入记忆 home，写盘且幂等', async () => {
+  const { ingestWorldInto } = await mod('../lib/world-bridge.js');
+  const dir = mkdtempSync(join(tmpdir(), 'starmap-hook-'));
+  const home = join(dir, 'home');
+  const worldDir = join(dir, 'world');
+  mkdirSync(worldDir, { recursive: true });
+  const at = Date.UTC(2026, 11, 2, 9, 0, 0);
+  writeFileSync(
+    join(worldDir, 'deltas.jsonl'),
+    JSON.stringify({
+      v: 1,
+      id: 'd-hook-1',
+      at,
+      text: '食堂：喝了碗豆浆',
+      envId: 'canteen',
+      domain: 'world',
+      agency: 'observed',
+      worldline: 'real',
+      layer: 'fact',
+      red: false,
+      prevId: null,
+      objects: [],
+      salience: 0.6,
+      evidence: [{ source: 'sim', ref: 'hook-test' }],
+    }) + '\n',
+  );
+
+  const first = ingestWorldInto({ home, worldDir });
+  assert.equal(first.added, 1, `第一次没摄入：${JSON.stringify(first)}`);
+  const graph = JSON.parse(readFileSync(join(home, 'graph.json'), 'utf8'));
+  assert.equal(graph.nodes.length, 1);
+  assert.equal(graph.nodes[0].text, '食堂：喝了碗豆浆');
+
+  const second = ingestWorldInto({ home, worldDir });
+  assert.equal(second.added, 0, '重跑又加了一遍');
+  assert.equal(JSON.parse(readFileSync(join(home, 'graph.json'), 'utf8')).nodes.length, 1);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/* ── 13. vNext：写入打分 / 严格切分 / 混合召回 / 归档 / 说话人 ──── */
+{
+  /* 13a. 打分与闸门 */
+  const { localScore, GATE } = await mod('../lib/salience.js');
+  const { emptyGraph } = await mod('../lib/store.js');
+  const { addNode } = await mod('../lib/graph.js');
+
+  ok('打分：用户纠正命中硬底，sal ≥ 0.85 且必写', () => {
+    const g = emptyGraph(Date.now());
+    const s = localScore(g, { text: '不对，密码是 abc123，以后记住别再问' });
+    assert.ok(s.sal >= 0.85, `sal=${s.sal}`);
+    assert.equal(s.action, 'write');
+    assert.equal(s.protected, true);
+  });
+
+  ok('打分：纯确认压到噪声档，sal ≤ 0.15 且丢弃', () => {
+    const g = emptyGraph(Date.now());
+    const s = localScore(g, { text: '好的' });
+    assert.ok(s.sal <= 0.15, `sal=${s.sal}`);
+    assert.equal(s.action, 'drop');
+  });
+
+  ok('打分：强情绪 + 用户发言进正常档', () => {
+    const g = emptyGraph(Date.now());
+    const s = localScore(g, { text: '服务器炸了 特别焦虑 排查了一夜', speaker: 'user' });
+    assert.ok(s.ei > 0.4, `ei=${s.ei}`);
+    assert.equal(s.action, 'write');
+  });
+
+  ok('打分不改事实轨：text/raw/spread 原样', () => {
+    const g = emptyGraph(Date.now());
+    const ev = { text: '部署脚本跑通了 松了一口气', raw: [0.6, 0.3, 0.5, -0.2], spread: 0.2 };
+    const before = JSON.stringify(ev);
+    localScore(g, ev);
+    assert.equal(JSON.stringify(ev), before);
+  });
+
+  ok('打分三档：静默档 w0 低于正常档且带 silent', () => {
+    const g = emptyGraph(Date.now());
+    const s = localScore(g, { text: '今天下午在楼下走了走' });
+    assert.ok(s.w0 < 0.55, `w0=${s.w0}`);
+    assert.equal(s.silent, s.action === 'silent');
+  });
+
+  /* 13b. 严格切分 */
+  ok('严格切分：模型不可用即失败，不回退本地', async () => {
+    const { segment } = await mod('../lib/segment.js');
+    const out = await segment({}, { text: '第一句。第二句。第三句。', mode: 'model' });
+    assert.equal(out.mode, 'failed');
+    assert.equal(out.events.length, 0);
+  });
+
+  ok('切分模式：默认 model，显式 local 仍可用', async () => {
+    const { segment, resolveMode } = await mod('../lib/segment.js');
+    assert.equal(resolveMode({}), 'model');
+    assert.equal(resolveMode({ mode: 'local' }), 'local');
+    const out = await segment({}, { text: '第一句。第二句。第三句。', mode: 'local' });
+    assert.ok(out.events.length >= 1);
+  });
+
+  /* 13c. 向量层 */
+  await okAsync('嵌入量化：往返误差小，余弦正确', async () => {
+    const { quantize, dequantize, cosine } = await mod('../lib/embed.js');
+    const v = [0.5, -0.25, 1, 0];
+    const back = dequantize(quantize(v));
+    for (let i = 0; i < v.length; i += 1) assert.ok(Math.abs(back[i] - v[i]) < 0.02, `分量 ${i} 偏了`);
+    assert.ok(Math.abs(cosine([1, 0], [1, 0]) - 1) < 1e-9);
+    assert.ok(Math.abs(cosine([1, 0], [0, 1])) < 1e-9);
+  });
+
+  await okAsync('嵌入存储：写盘再读回一致', async () => {
+    const { saveEmbeddings, loadEmbeddings, quantize } = await mod('../lib/embed.js');
+    const dir = mkdtempSync(join(tmpdir(), 'starmap-emb-'));
+    saveEmbeddings(dir, { model: 'qwen3-embedding', dim: 4, items: { e_1: quantize([1, 0, 0, 0]) } });
+    const back = loadEmbeddings(dir);
+    assert.equal(back.model, 'qwen3-embedding');
+    assert.ok(back.items.e_1, '读回来少了向量');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  await okAsync('混合召回：有向量时直接分按 0.55 词面 + 0.45 语义融合', async () => {
+    const { recall } = await mod('../lib/recall.js');
+    const { quantize } = await mod('../lib/embed.js');
+    const g = emptyGraph(Date.now());
+    const a = addNode(g, { text: '苹果香蕉梨', ts: Date.now() }).node;
+    const b = addNode(g, { text: '完全不相关的句子', ts: Date.now() }).node;
+    const emb = { model: 'x', dim: 2, items: { [a.id]: quantize([1, 0]), [b.id]: quantize([0, 1]) } };
+    const out = recall(g, { query: '苹果香蕉梨', queryVec: [0, 1], k: 2 }, { emb, reinforce: false });
+    const hitB = out.hits.find((h) => h.id === b.id);
+    assert.ok(hitB, '语义对齐的节点没进前 k');
+    assert.ok(Math.abs(hitB.vecSim - 1) < 0.05, `vecSim=${hitB.vecSim}`);
+    const hitA = out.hits.find((h) => h.id === a.id);
+    assert.ok(hitA.vecSim < 0.05, `词面对齐的节点不该有语义相似：${hitA.vecSim}`);
+  });
+
+  await okAsync('静默节点在召回里被压住但不消失', async () => {
+    const { recall } = await mod('../lib/recall.js');
+    const g = emptyGraph(Date.now());
+    const a = addNode(g, { text: '咖啡馆 手冲 偏酸', ts: Date.now() }).node;
+    const b = addNode(g, { text: '咖啡馆 手冲 偏苦', ts: Date.now() }).node;
+    b.silent = true;
+    const out = recall(g, { query: '咖啡馆手冲', k: 2 }, { reinforce: false });
+    assert.ok(out.hits.length >= 2, '静默节点不该被完全抹掉');
+    assert.equal(out.hits[0].id, a.id, '非静默节点应排在静默节点之前');
+  });
+
+  /* 13d. 归档压缩 */
+  await okAsync('归档：同簇旧弱节点收成摘要星，原节点退出召回', async () => {
+    const { archiveClusters } = await mod('../lib/archive.js');
+    const g = emptyGraph(Date.now());
+    const now = Date.now();
+    const old = now - 120 * 86400000;
+    const topics = ['很久以前学过吉他', '很久以前养过一只猫', '很久以前去过云南', '很久以前写过一首歌'];
+    for (let i = 0; i < 4; i += 1) {
+      const n = addNode(g, { text: topics[i], ts: old }).node;
+      n.w = 0.1;
+      n.w0 = 0.1;
+      n.recalls = 0;
+      n.cluster = 7;
+      n.touched = old;
+      n.lastAt = old;
+    }
+    const out = archiveClusters(g, now, { minNodes: 4, maxW: 0.25, minAgeDays: 90 });
+    assert.equal(out.created.length, 1, JSON.stringify(out));
+    const summary = g.nodes.find((n) => n.id === out.created[0]);
+    assert.equal(summary.children.length, 4);
+    assert.equal(g.nodes.filter((n) => n.archived).length, 4);
+  });
+
+  await okAsync('归档可逆：expand 把原节点放回召回', async () => {
+    const { archiveClusters, expandArchive } = await mod('../lib/archive.js');
+    const g = emptyGraph(Date.now());
+    const now = Date.now();
+    const old = now - 120 * 86400000;
+    const topics = ['很久以前学过吉他', '很久以前养过一只猫', '很久以前去过云南', '很久以前写过一首歌'];
+    for (let i = 0; i < 4; i += 1) {
+      const n = addNode(g, { text: topics[i], ts: old }).node;
+      n.w = 0.1;
+      n.w0 = 0.1;
+      n.recalls = 0;
+      n.cluster = 7;
+      n.touched = old;
+      n.lastAt = old;
+    }
+    const { created } = archiveClusters(g, now, { minNodes: 4, maxW: 0.25, minAgeDays: 90 });
+    const out = expandArchive(g, created[0]);
+    assert.equal(out.ok, true);
+    assert.equal(out.restored, 4);
+    assert.equal(g.nodes.filter((n) => n.archived).length, 0);
+  });
+
+  /* 13e. 说话人对齐 */
+  ok('说话人对齐：用户/助手分得开', async () => {
+    const { buildSessionTurns, alignSpeaker } = await mod('../lib/session-import.js');
+    const events = [
+      { type: 'user/message', data: { content: '我想吃火锅' } },
+      { type: 'assistant/message', data: { message: { content: '好，今晚去吃' } } },
+    ];
+    const built = buildSessionTurns(events, { clean: (s) => String(s).trim(), maxChars: 2000 });
+    assert.equal(built.turns.length, 2);
+    assert.equal(built.turns[0].role, 'user');
+    assert.equal(built.turns[1].role, 'assistant');
+    assert.equal(alignSpeaker('我想吃火锅', built.turns), 'user');
+  });
+
+  /* 13f. 契约：闸门常量与工具面 */
+  ok('闸门常量可配且默认 0.58 / 0.28', () => {
+    assert.equal(GATE.hi, 0.58);
+    assert.equal(GATE.lo, 0.28);
+  });
+
+  await okAsync('混合召回端到端：本地假 Ollama → 写入即补向量 → 召回不再报向量不可用', async () => {
+    const { createServer } = await import('node:http');
+    const entry = await mod('../lib/index.js');
+    const { loadEmbeddings } = await mod('../lib/embed.js');
+    const vecFor = (text) => {
+      const s = String(text);
+      if (s.includes('苹果')) return [1, 0, 0, 0];
+      if (s.includes('香蕉')) return [0, 1, 0, 0];
+      return [0, 0, 1, 0];
+    };
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        let payload = {};
+        try {
+          payload = JSON.parse(body || '{}');
+        } catch {
+          payload = {};
+        }
+        const list = Array.isArray(payload.input) ? payload.input : [payload.prompt];
+        const vectors = list.map(vecFor);
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify(payload.input ? { embeddings: vectors } : { embedding: vectors[0] }));
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    const dir = mkdtempSync(join(tmpdir(), 'starmap-emb-e2e-'));
+    try {
+      const specs = new Map();
+      const ctx = {
+        tools: { register: (spec) => specs.set(spec.name, spec) },
+        on() {},
+        logger: { warn() {}, info() {} },
+        get() {
+          return null;
+        },
+      };
+      entry.apply(ctx, {
+        defineToolOverride: (spec) => spec,
+        storeRoot: dir,
+        workspaceRoot: dir,
+        embed: { enabled: true, baseUrl: `http://127.0.0.1:${port}`, model: 'qwen3-embedding:8b', timeoutMs: 5000 },
+      });
+      const exec = { agent: { session: { id: 'e2e', header: { cwd: dir, delegationDepth: 0 } } } };
+      const call = (name, args) => specs.get(name).execute(args, exec);
+      await call('starmap_write', { text: '苹果很甜' });
+      await call('starmap_write', { text: '香蕉很软' });
+      const store = loadEmbeddings(dir);
+      assert.equal(Object.keys(store.items).length, 2, '写入没有给节点补向量');
+      const rec = await call('starmap_recall', { query: '香蕉' });
+      assert.match(rec.detail, /香蕉/, rec.detail);
+      assert.ok(!/向量不可用/.test(rec.detail), rec.detail);
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 /* ── 汇总 ───────────────────────────────────────────────────────── */
 const failed = results.filter((r) => !r.pass);
