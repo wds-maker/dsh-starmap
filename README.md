@@ -128,7 +128,7 @@ sal = 0.28·EI + 0.26·UR + 0.24·IM + 0.12·NOV + 0.10·RU
 开了之后直接分是 `词面 0.55 + 语义 0.45`，语义来自**本地 Ollama**（数据不出机）。语义分先减掉本批候选的余弦均值（对比式归一化）——同一段语料里无关文本的余弦常年 0.4–0.5，不减掉就只是常数偏移：
 
 ```json
-{ "embed": { "enabled": true, "baseUrl": "http://127.0.0.1:11434", "model": "qwen3-embedding:8b" } }
+{ "embed": { "enabled": true, "baseUrl": "http://127.0.0.1:11434", "model": "qwen3-embedding:8b", "numCtx": 512 } }
 ```
 
 - 向量按节点增量补，存 `embeddings.json`（int8 量化），不进 `graph.json`

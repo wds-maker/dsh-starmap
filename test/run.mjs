@@ -2281,6 +2281,13 @@ await okAsync('hook：世界目录摄入记忆 home，写盘且幂等', async ()
     assert.equal(GATE.lo, 0.28);
   });
 
+  ok('嵌入配置：numCtx 默认 512（省显存），可覆盖且夹紧', async () => {
+    const { embedConfig } = await mod('../lib/embed.js');
+    assert.equal(embedConfig({}).numCtx, 512);
+    assert.equal(embedConfig({ embed: { numCtx: 1024 } }).numCtx, 1024);
+    assert.equal(embedConfig({ embed: { numCtx: 8 } }).numCtx, 128);
+  });
+
   await okAsync('混合召回：同语料余弦基线被减掉（对比式归一化）', async () => {
     const { recall } = await mod('../lib/recall.js');
     const { quantize } = await mod('../lib/embed.js');
