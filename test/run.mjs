@@ -1036,11 +1036,31 @@ await okAsync('模型情绪解析：宽容解析、越界夹紧、缺项置空',
   const raw = '```json\n{"items":[{"i":0,"v":1.6,"a":-0.4,"d":0.2,"t":-2},{"i":2,"v":-0.7,"a":0.1,"d":0,"t":0.3}]}\n```';
   const out = parseGlowBatch(raw, 3);
   assert.ok(Array.isArray(out) && out.length === 3, '应按请求条数对齐');
-  assert.deepEqual(out[0], [1, -0.4, 0.2, -1], '越界要夹到 [-1,1]');
+  assert.deepEqual(out[0], [1, -0.4, 0.2, -1, 0.5], '越界要夹到 [-1,1]；没给置信度按半信');
   assert.equal(out[1], null, '缺的条目要留空');
-  assert.deepEqual(out[2], [-0.7, 0.1, 0, 0.3]);
+  assert.deepEqual(out[2], [-0.7, 0.1, 0, 0.3, 0.5]);
   assert.equal(parseGlowBatch('完全不是 JSON', 2), null);
   assert.equal(parseGlowBatch('{"items":[]}', 2), null, '空列表算失败');
+});
+
+await okAsync('模型情绪解析：置信度 c 解析、夹紧、别名', async () => {
+  const { parseGlowBatch } = await mod('../lib/emotion.js');
+  const raw = '{"items":[{"i":0,"v":0,"a":0,"d":0,"t":0,"c":0.92},{"i":1,"v":0.3,"a":0,"d":0,"t":0,"confidence":1.8}]}';
+  const out = parseGlowBatch(raw, 2);
+  assert.equal(out[0][4], 0.92, 'c 要原样解析');
+  assert.equal(out[1][4], 1, '越界置信度夹到 [0,1]');
+  const alias = parseGlowBatch('{"items":[{"i":0,"v":0,"a":0,"d":0,"t":0,"conf":-0.3}]}', 1);
+  assert.equal(alias[0][4], 0, 'conf 别名也要认，负数夹到 0');
+});
+
+await okAsync('置信度 → spread：越确定越锐利', async () => {
+  const { spreadFromConf } = await mod('../lib/emotion.js');
+  assert.equal(typeof spreadFromConf, 'function', '缺 spreadFromConf');
+  assert.ok(spreadFromConf(1) < spreadFromConf(0.5), '置信度高应更锐利');
+  assert.ok(spreadFromConf(0) > spreadFromConf(0.5), '置信度低应更糊');
+  assert.equal(spreadFromConf(1), 0.08, '满置信 = 下限');
+  assert.equal(spreadFromConf(0), 0.30, '零置信 = 上限');
+  assert.equal(spreadFromConf(undefined), 0.19, '没置信度按 0.5 半信');
 });
 
 await okAsync('重算校准：μ/σ 来自全体节点，z 跟着重算', async () => {
@@ -1076,7 +1096,7 @@ await okAsync('reglow 工具：补情绪 → 重算校准 → 重连边（模型
 
     const tools = [];
     let modelCalls = 0;
-    const scale = { v: [-0.8, 0.7, 0], a: [0.6, 0.4, 0], d: [0.1, 0.5, 0], t: [0.7, 0.1, 0] };
+    const scale = { v: [-0.8, 0.7, 0], a: [0.6, 0.4, 0], d: [0.1, 0.5, 0], t: [0.7, 0.1, 0], c: [0.9, 0.3, 0.6] };
     const ctx = {
       tools: { register: (spec) => tools.push(spec) },
       on() {},
@@ -1092,7 +1112,7 @@ await okAsync('reglow 工具：补情绪 → 重算校准 → 重连边（模型
         return {
           ok: true,
           text: JSON.stringify({
-            items: items.map((it) => ({ i: it.i, v: scale.v[it.i], a: scale.a[it.i], d: scale.d[it.i], t: scale.t[it.i] })),
+            items: items.map((it) => ({ i: it.i, v: scale.v[it.i], a: scale.a[it.i], d: scale.d[it.i], t: scale.t[it.i], c: scale.c[it.i] })),
           }),
         };
       },
@@ -1113,6 +1133,12 @@ await okAsync('reglow 工具：补情绪 → 重算校准 → 重连边（模型
     assert.ok(after.nodes.slice(0, 2).every((n) => n.glow.raw.some((v) => Math.abs(v) > 1e-9)), '前两条没补上');
     assert.ok(after.cal.revision >= 2, '校准快照没重算');
     assert.ok(after.nodes[0].glow.z.some((v) => Math.abs(v) > 1e-6), 'z 没跟着重算');
+    // 置信度要决定「这条记忆多算数」：c=0.9 比 c=0.3 锐利
+    const { spreadFromConf } = await mod('../lib/emotion.js');
+    assert.equal(after.nodes[0].glow.conf, 0.9, '置信度要落盘');
+    assert.equal(after.nodes[0].glow.spread, spreadFromConf(0.9), 'spread 要跟着置信度走');
+    assert.equal(after.nodes[1].glow.spread, spreadFromConf(0.3));
+    assert.ok(after.nodes[0].glow.spread < after.nodes[1].glow.spread, '高置信必须更锐利');
     assert.ok(after.edges.length > 0, '补完色要重连边');
     // 模型判为「中性 0」的也算问过了：不许下次再花钱重问
     assert.ok(after.nodes[2].glow.raw.every((v) => Math.abs(v) < 1e-9), '中性应当保持 0');
