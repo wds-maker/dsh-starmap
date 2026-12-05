@@ -1183,8 +1183,7 @@ await okAsync('reglow 工具：补情绪 → 重算校准 → 重连边（模型
   }
 });
 
-await okAsync('reglow：有情绪但缺 conf 的新节点也算待补（切分路径不带 c）', async () => {
-  const entry = await mod('../lib/index.js');
+await okAsync('reglow：有情绪但缺 conf 的新节点也算待补（切分路径不带 c）', async () => {  const entry = await mod('../lib/index.js');
   const { emptyGraph, saveGraph } = await mod('../lib/store.js');
   const { addNode } = await mod('../lib/graph.js');
   const dir = mkdtempSync(join(tmpdir(), 'starmap-reglow-conf-'));
@@ -1227,6 +1226,152 @@ await okAsync('reglow：有情绪但缺 conf 的新节点也算待补（切分�
 });
 
 /* ── 7b. 自动导入的账本与门禁 ───────────────────────────────────── */
+await okAsync('实体抽取解析：按 i 对齐、去重、空数组合法、坏输出判失败', async () => {
+  const { parseKeysBatch } = await mod('../lib/text.js');
+  assert.equal(typeof parseKeysBatch, 'function', '缺 parseKeysBatch');
+  const raw = '```json\n{"items":[{"i":0,"keys":["部署","端口占用","部署"]},{"i":2,"keys":["重启服务"]}]}\n```';
+  const out = parseKeysBatch(raw, 3);
+  assert.deepEqual(out[0], ['部署', '端口占用'], '去重应按出现顺序');
+  assert.equal(out[1], null, '缺的条目留空');
+  assert.deepEqual(out[2], ['重启服务']);
+  assert.equal(parseKeysBatch('不是 JSON', 2), null);
+  assert.equal(parseKeysBatch('{"items":[]}', 2), null, '空列表算失败');
+});
+
+await okAsync('starmap_keys 工具：缺 keys 的节点补实体并落盘', async () => {
+  const entry = await mod('../lib/index.js');
+  const { emptyGraph, saveGraph, loadGraph } = await mod('../lib/store.js');
+  const { addNode } = await mod('../lib/graph.js');
+  const dir = mkdtempSync(join(tmpdir(), 'starmap-keys-'));
+  try {
+    const home = join(dir, 'home');
+    const g = emptyGraph(0);
+    addNode(g, { text: '把服务器上的数据库迁移到新机器', ts: Date.now() - 3600000, ctx: 's' }, { edgeBudget: 4 });
+    addNode(g, { text: '重启 dsh-starmap 插件后热加载生效', ts: Date.now(), ctx: 's' }, { edgeBudget: 4 });
+    saveGraph(home, g);
+
+    const tools = [];
+    let calls = 0;
+    const ctx = {
+      tools: { register: (spec) => tools.push(spec) },
+      on() {},
+      logger: { warn() {}, info() {} },
+      get() {
+        return null;
+      },
+      agentDefaultModel: { currentSelection: () => ({ provider: 'mock', model: 'mock' }) },
+      __starmapModel: async (_ctx, input) => {
+        calls += 1;
+        const items = JSON.parse(input.user);
+        return {
+          ok: true,
+          text: JSON.stringify({
+            items: items.map((it) => ({
+              i: it.i,
+              keys: it.i === 0 ? ['服务器', '数据库'] : ['dsh-starmap', '插件'],
+            })),
+          }),
+        };
+      },
+    };
+    entry.apply(ctx, { defineToolOverride: (spec) => spec, workspaceRoot: dir, home: 'home', globalStore: false });
+    const tool = tools.find((spec) => spec.name === 'starmap_keys');
+    assert.ok(tool, '缺 starmap_keys 工具');
+
+    const dry = await tool.execute({ cwd: dir, dryRun: true });
+    assert.match(dry.detail, /待补 2/, dry.detail);
+    assert.equal(calls, 0, 'dryRun 不该调模型');
+
+    const out = await tool.execute({ cwd: dir, batch: 8 });
+    assert.equal(out.ok, true, out.detail);
+    assert.equal(calls, 1, `2 条应一次批量问完，实际 ${calls} 次`);
+    const after = loadGraph(home).graph;
+    assert.deepEqual(after.nodes[0].keys, ['服务器', '数据库'], '第一条实体没落盘');
+    assert.deepEqual(after.nodes[1].keys, ['dsh-starmap', '插件'], '第二条实体没落盘');
+    assert.ok(after.nodes.every((n) => !Array.isArray(n.keys) || n.keys.length === 0 || Number.isFinite(n.keysAt)), 'keysAt 没记');
+
+    const again = await tool.execute({ cwd: dir, dryRun: true });
+    assert.match(again.detail, /都有关键实体|不用补/, again.detail);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+await okAsync('addNode：模型给的 keys 落库，重复写入合并时取并集', async () => {
+  const { emptyGraph } = await mod('../lib/store.js');
+  const { addNode } = await mod('../lib/graph.js');
+  const g = emptyGraph(0);
+  const a = addNode(g, { text: '服务器炸了 特别焦虑', keys: ['服务器', '数据库'] }, { edgeBudget: 4 });
+  assert.deepEqual(a.node.keys, ['服务器', '数据库'], 'keys 没落库');
+  const b = addNode(g, { text: '服务器炸了 特别焦虑', keys: ['服务器', '告警'] }, { edgeBudget: 4 });
+  assert.equal(b.merged, true, '同文本应合并');
+  assert.deepEqual([...b.node.keys].sort(), ['告警', '数据库', '服务器'].sort(), '合并后 keys 应取并集');
+  const c = addNode(g, { text: '今天很开心 吃了好吃的' }, { edgeBudget: 4 });
+  assert.deepEqual(c.node.keys, [], '没给 keys 的新节点应是空数组');
+});
+
+await okAsync('导入路径：模型切分给的 keys 必须写进每个节点', async () => {
+  const entry = await mod('../lib/index.js');
+  const { emptyGraph, saveGraph } = await mod('../lib/store.js');
+  const root = mkdtempSync(join(tmpdir(), 'starmap-import-keys-'));
+  try {
+    const storeRoot = join(root, 'store');
+    mkdirSync(storeRoot, { recursive: true });
+    const wsA = join(root, 'ws-a');
+    mkdirSync(wsA, { recursive: true });
+    const message = (text) => ({ content: [{ type: 'text', text }] });
+    const sessions = {
+      sKeys: {
+        header: { id: 'sKeys', cwd: wsA, title: '带实体的会话', createdAt: 1000, delegationDepth: 0 },
+        events: [
+          { type: 'user/message', data: { message: message('今天部署失败了，有点焦虑，排查到半夜才找到是端口占用。') } },
+          { type: 'assistant/message', data: { message: message('先看端口占用，再重启服务，问题已经解决。') } },
+        ],
+      },
+    };
+    const query = {
+      async listSessions() {
+        return Object.values(sessions).map((row) => ({ id: row.header.id, header: row.header }));
+      },
+      async readSession(id) {
+        return sessions[id] ?? null;
+      },
+    };
+    const specs = new Map();
+    const ctx = {
+      tools: { register: (spec) => specs.set(spec.name, spec) },
+      on() {},
+      logger: { warn() {}, info() {} },
+      get(name) {
+        return name === 'sessionQuery' ? query : null;
+      },
+      // 模型切分的桩：返回带 keys 的两个事件
+      __starmapModel: async () => ({
+        ok: true,
+        text: JSON.stringify({
+          events: [
+            { text: '部署失败了，有点焦虑，排查到半夜才找到是端口占用。', v: -0.6, a: 0.5, d: -0.3, t: 0.6, keys: ['部署', '端口占用'] },
+            { text: '先看端口占用，再重启服务，问题已经解决。', v: 0.3, a: 0.2, d: 0.6, t: 0.1, keys: ['端口占用', '重启服务'] },
+          ],
+        }),
+      }),
+    };
+    entry.apply(ctx, { defineToolOverride: (spec) => spec, storeRoot, workspaceRoot: wsA, score: 'local' });
+    const tool = specs.get('starmap_import');
+    assert.ok(tool, '缺 starmap_import');
+    const execA = { agent: { session: { id: 'session-A', header: { cwd: wsA, delegationDepth: 0 } } } };
+    const result = await tool.execute({ allWorkspaces: true, mode: 'model' }, execA);
+    assert.match(result.detail, /导入完成：1 场/, result.detail);
+    const graph = JSON.parse(readFileSync(join(storeRoot, 'graph.json'), 'utf8'));
+    const nodes = graph.nodes.filter((node) => node.scope && node.scope.s === 'sKeys');
+    assert.equal(nodes.length, 2, `应导入 2 个事件，实际 ${nodes.length}`);
+    assert.ok(nodes.every((node) => Array.isArray(node.keys) && node.keys.length > 0), '有节点没带 keys');
+    const all = nodes.flatMap((node) => node.keys ?? []);
+    assert.ok(all.includes('部署'), `实体丢了：${all.join(',')}`);
+    assert.ok(all.includes('重启服务'), `实体丢了：${all.join(',')}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 await okAsync('自动导入：屏蔽判定、去重、触发匹配、成本记账', async () => {
   const si = await mod('../lib/session-import.js');
   assert.equal(si.DEFAULT_AUTO.trigger, 'turn', '默认触发应是每轮增量（用户 2026-11-27 拍板）');
@@ -1398,11 +1543,11 @@ await okAsync('apply 在 mock ctx 上注册全部工具并挂上会话钩子', a
     logger: { warn() {}, info() {} },
   };
   entry.apply(ctx, { defineToolOverride: (spec) => spec });
-  assert.equal(tools.length, 13, `工具数变了：期望 13，实际 ${tools.length}。增删工具时必须同步改这里和四份文档`);
+  assert.equal(tools.length, 14, `工具数变了：期望 14，实际 ${tools.length}。增删工具时必须同步改这里和四份文档`);
   const names = tools.map((t) => t.name);
   for (const expected of ['starmap_write', 'starmap_recall', 'starmap_state', 'starmap_sweep', 'starmap_ablate',
     'starmap_bridges', 'starmap_relink', 'starmap_reglow', 'starmap_import', 'starmap_absorb', 'starmap_viz',
-    'starmap_autoimport', 'starmap_expand']) {
+    'starmap_autoimport', 'starmap_expand', 'starmap_keys']) {
     assert.ok(names.includes(expected), `缺工具 ${expected}`);
   }
   assert.equal(typeof hooks['agent/created'], 'function', '缺 agent/created（会话开始维护）');
@@ -1770,8 +1915,7 @@ await okAsync('starmap_import allWorkspaces：跨工作区导入、去重、跳�
   }
 });
 
-await okAsync('HTTP 目录与补导入：/catalog 看得到空工作区，/import 写回后计数增加', async () => {
-  const entry = await mod('../lib/index.js');
+await okAsync('HTTP 目录与补导入：/catalog 看得到空工作区，/import 写回后计数增加', async () => {  const entry = await mod('../lib/index.js');
   const { addNode, assignClusters } = await mod('../lib/graph.js');
   const { emptyGraph, saveGraph } = await mod('../lib/store.js');
   const root = mkdtempSync(join(tmpdir(), 'starmap-api-'));
