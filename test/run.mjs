@@ -1292,6 +1292,14 @@ await okAsync('starmap_keys 工具：缺 keys 的节点补实体并落盘', asyn
 
     const again = await tool.execute({ cwd: dir, dryRun: true });
     assert.match(again.detail, /都有关键实体|不用补/, again.detail);
+
+    // 模型明确说「没有实体」（空数组 + keysAt）也是结论：不许再花钱重问
+    const g2 = loadGraph(home).graph;
+    g2.nodes[0].keys = [];
+    g2.nodes[0].keysAt = Date.now();
+    saveGraph(home, g2);
+    const third = await tool.execute({ cwd: dir, dryRun: true });
+    assert.match(third.detail, /都有关键实体|不用补/, `空结论不该再待补：${third.detail}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
