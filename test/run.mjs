@@ -560,6 +560,35 @@ if (recallMod === null) {
     const out = recall(g, { query: '随便什么', k: 3, ctx: 'x', now: 1 });
     assert.deepEqual(out.hits, []);
   });
+
+  // 方案 C：预训练场节点在召回里降权，普通召回不被它们占位。
+  // 判定只看 ctx 前缀（world:<env>），不看 domain——absorb 写入的外部事件也叫 world，不能误伤。
+  ok('预训练场判定：只认 ctx 前缀，不误伤 domain=world 的普通事件', () => {
+    const { isWorldNode } = recallMod;
+    assert.equal(typeof isWorldNode, 'function', '缺 isWorldNode');
+    assert.equal(isWorldNode({ ctx: 'world:dorm' }), true);
+    assert.equal(isWorldNode({ ctx: 'world:library', domain: 'world' }), true);
+    assert.equal(isWorldNode({ ctx: 'session-abc', domain: 'world' }), false, '普通会话不能误判');
+    assert.equal(isWorldNode({ domain: 'interaction' }), false);
+    assert.equal(isWorldNode(null), false);
+  });
+
+  ok('预训练场节点被世界惩罚压后（worldPenalty 默认 0.3）', () => {
+    const g = makeGraph();
+    // 与线索强匹配的预训练场事件：不降权时它应该抢第一
+    addNode(g, { text: '宿舍：回宿舍躺会儿 特别焦虑 服务器', ts: 6 * 3600000, ctx: 'world:dorm' }, { edgeBudget: 3, d: 0.5, tau: 0.5 });
+    assignClusters(g);
+    const worldNode = g.nodes.find((n) => n.ctx === 'world:dorm');
+    assert.ok(worldNode, '样本没建出来');
+    const rankWith = (penalty) => {
+      const out = recall(g, { query: '服务器 焦虑', k: 6, ctx: 'world-penalty', now: 10 * 3600000, reinforce: false }, { worldPenalty: penalty });
+      return out.hits.findIndex((h) => h.id === worldNode.id);
+    };
+    const rankOn = rankWith(1.0);
+    const rankOff = rankWith(0.3);
+    assert.equal(rankOn, 0, `不降权时预训练场应排第一，实际 ${rankOn}`);
+    assert.ok(rankOff === -1 || rankOff > rankOn, `降权后应更靠后：${rankOn} → ${rankOff}`);
+  });
 }
 
 /* ── 6b. 事件切分（预测-比较误差）───────────────────────────────── */
