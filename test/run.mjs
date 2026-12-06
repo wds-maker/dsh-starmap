@@ -1226,6 +1226,73 @@ await okAsync('reglow：有情绪但缺 conf 的新节点也算待补（切分�
 });
 
 /* ── 7b. 自动导入的账本与门禁 ───────────────────────────────────── */
+await okAsync('starmap_entities：无向量时也能建库，同一条提及落到同一实体', async () => {
+  const entry = await mod('../lib/index.js');
+  const { emptyGraph, saveGraph, loadGraph } = await mod('../lib/store.js');
+  const { addNode } = await mod('../lib/graph.js');
+  const dir = mkdtempSync(join(tmpdir(), 'starmap-entities-'));
+  try {
+    const home = join(dir, 'home');
+    const g = emptyGraph(0);
+    addNode(g, { text: '服务器炸了', ts: Date.now(), ctx: 's', keys: ['服务器', '端口占用'] }, { edgeBudget: 4 });
+    addNode(g, { text: '星图召回', ts: Date.now(), ctx: 's', keys: ['服务器', '星图'] }, { edgeBudget: 4 });
+    saveGraph(home, g);
+
+    const tools = [];
+    const ctx = {
+      tools: { register: (spec) => tools.push(spec) },
+      on() {},
+      logger: { warn() {}, info() {} },
+      get() {
+        return null;
+      },
+      agentDefaultModel: { currentSelection: () => ({ provider: 'mock', model: 'mock' }) },
+    };
+    entry.apply(ctx, { defineToolOverride: (spec) => spec, workspaceRoot: dir, home: 'home', globalStore: false });
+    const tool = tools.find((spec) => spec.name === 'starmap_entities');
+    assert.ok(tool, '缺 starmap_entities 工具');
+
+    const before = await tool.execute({ cwd: dir });
+    assert.match(before.detail, /实体 0 个/, before.detail);
+
+    const out = await tool.execute({ cwd: dir, action: 'resolve' });
+    assert.equal(out.ok, true, out.detail);
+    const after = loadGraph(home).graph;
+    const ids = new Set(after.nodes.flatMap((node) => node.entities ?? []));
+    assert.equal(ids.size, 3, `应建 3 个实体（服务器/端口占用/星图），实际 ${ids.size}`);
+    assert.ok(after.nodes.every((node) => Array.isArray(node.entities) && node.entities.length > 0), '有节点没挂实体');
+    const shared = after.nodes[0].entities.filter((id) => after.nodes[1].entities.includes(id));
+    assert.equal(shared.length, 1, '「服务器」应落在同一个实体');
+
+    // merge：把「端口占用」并进「服务器」，节点引用一起改
+    const [first, second] = [...ids];
+    const merged = await tool.execute({ cwd: dir, action: 'merge', from: second, into: first });
+    assert.equal(merged.ok, true, merged.detail);
+    const afterMerge = loadGraph(home).graph;
+    assert.ok(!afterMerge.nodes.some((node) => (node.entities ?? []).includes(second)), '被并入的实体 id 还挂在节点上');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await okAsync('实体情绪感知：静态词表 + 实体先验，逐词修正', async () => {
+  const { senseOf } = await mod('../lib/emotion-prior.js');
+  const { LEXICON, glowOf } = await mod('../lib/emotion.js');
+  // 无 hintOf：必须与 glowOf 完全一致
+  const text = '服务器炸了，特别焦虑';
+  const a = senseOf(text, { lexicon: LEXICON });
+  const b = glowOf(text, LEXICON);
+  assert.deepEqual(a.raw, b.raw, '无提示时必须与 glowOf 一致');
+  assert.deepEqual(a.hits, b.hits);
+  // 有 hint：同一个「炸」在两种语境修正方向相反（词表里没有「炸」，用扩展词表）
+  const lex = { ...LEXICON, 炸: [-0.4, 0.6, -0.2, 0.6] };
+  const up = senseOf('服务器炸了', { lexicon: lex, hintOf: (m) => (m === '炸' ? { prior: [-0.9, 0.8, -0.6, 0.9] } : null) });
+  const down = senseOf('炸鸡真香', { lexicon: lex, hintOf: (m) => (m === '炸' ? { prior: [0.5, 0.1, 0.4, 0.1] } : null) });
+  assert.ok(up.raw[0] < 0, `负向先验应把效价压下去：${up.raw[0]}`);
+  assert.ok(up.raw[0] < down.raw[0], '同一词不同实体先验，方向必须相反');
+  assert.ok(up.used.includes('炸') || up.used.length === 0, 'used 记录被修正的提及');
+});
+
 await okAsync('实体抽取解析：按 i 对齐、去重、空数组合法、坏输出判失败', async () => {
   const { parseKeysBatch } = await mod('../lib/text.js');
   assert.equal(typeof parseKeysBatch, 'function', '缺 parseKeysBatch');
@@ -1551,11 +1618,11 @@ await okAsync('apply 在 mock ctx 上注册全部工具并挂上会话钩子', a
     logger: { warn() {}, info() {} },
   };
   entry.apply(ctx, { defineToolOverride: (spec) => spec });
-  assert.equal(tools.length, 14, `工具数变了：期望 14，实际 ${tools.length}。增删工具时必须同步改这里和四份文档`);
+  assert.equal(tools.length, 15, `工具数变了：期望 15，实际 ${tools.length}。增删工具时必须同步改这里和四份文档`);
   const names = tools.map((t) => t.name);
   for (const expected of ['starmap_write', 'starmap_recall', 'starmap_state', 'starmap_sweep', 'starmap_ablate',
     'starmap_bridges', 'starmap_relink', 'starmap_reglow', 'starmap_import', 'starmap_absorb', 'starmap_viz',
-    'starmap_autoimport', 'starmap_expand', 'starmap_keys']) {
+    'starmap_autoimport', 'starmap_expand', 'starmap_keys', 'starmap_entities']) {
     assert.ok(names.includes(expected), `缺工具 ${expected}`);
   }
   assert.equal(typeof hooks['agent/created'], 'function', '缺 agent/created（会话开始维护）');
