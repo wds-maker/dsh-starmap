@@ -2123,7 +2123,7 @@ ok('文档口径与实现一致（桥候选/双路切分/三道闸/三级心境�
   // 简介必须写清「已经做了」的能力
   assert.match(readme, /桥候选/, 'README 没提桥候选');
   assert.match(readme, /本地「预测-误差」/, 'README 没写本地切分路径');
-  assert.match(readme, /13 个 `starmap_\*` 工具/, 'README 没写 13 个工具');
+  assert.match(readme, /15 个 `starmap_\*` 工具/, 'README 没写 15 个工具');
   assert.match(readme, /session \/ workspace \/ global/, 'README 没写三级心境');
   assert.match(readme, /三层人格/, 'README 没写三层人格');
   assert.match(pkg.description, /桥候选|切分/, 'package.json 简介没提桥候选/切分');

@@ -12,7 +12,7 @@
 | 包名 / 版本 | `dsh-starmap` / **0.10.0** |
 | 类型 | DSH Host 插件（bundle，带 `cordis.patch.yml`），另带一个 Web 客户端模块 |
 | 入口 | `lib/index.js` → `export const name / inject / apply` |
-| 工具 | **13 个** `starmap_*`（测试钉死这个数） |
+| 工具 | **15 个** `starmap_*`（测试钉死这个数） |
 | 数据 | `<DSH_HOME>/starmap/graph.json`（物化视图）+ `events/<sid>.jsonl`（每会话日志）+ `autoimport.json`（自动导入账本） |
 | 测试 | `node test/run.mjs` → **92 条断言**，全绿才算完 |
 | 运行时依赖 | **零**。仅两个可选 import（`dsh-tools` / `dsh-llm`），失败只 warn |
@@ -60,14 +60,14 @@ lib/
   page.js            HTML 外壳 + CSS + 内联/外链
   client.js          DSH 浮窗（✦ / iframe / 自动导入开关按钮）
   viz.js             数据面 + 自包含 HTML 导出
-  index.js           apply()：13 个工具 + 钩子 + 路由
+  index.js           apply()：15 个工具 + 钩子 + 路由
 ```
 
 依赖方向单向：`index → {recall,gates,graph,viz,store,session-import} → {emotion,text}`，**没有循环**。
 
 ---
 
-## 3. 工具面（13 个）
+## 3. 工具面（15 个）
 
 | 工具 | 用途 |
 |---|---|

@@ -6,6 +6,33 @@
 
 ---
 
+## 0.11.0 — 2026-12-06
+
+**主题：记忆里的东西开始有「身份」了。**
+
+### 新增
+- **实体库与实体消解**（`lib/entities.js` / `lib/entity-resolve.js` / `lib/emotion-prior.js`，新文件 `entities.json`）：
+  - 存储：规范名 / 别名 / int8 向量 / 关联节点 / 情绪先验；原子写、坏文件容错；`normalizeEntity` 剥尾部快照（`AstrBot v4.29.3` → `astrbot`）。
+  - 候选：暴力 ANN（`entitySearch`，接口留 HNSW 替换位）——当前规模毫秒级；实体数 > 5 万或 P95 > 20ms 再换。
+  - 裁决：别名命中 / 高置信（0.95）直接挂接 / 低置信（0.78 以下）新建 / 中间带交模型；图结构重叠度只作置信度加权，不单独当证据。
+  - 流式增量：absorb / import / write 提交后自动消解新节点的 keys，失败不阻断写入（`entityResolve: false` 可关）。
+  - `starmap_keys`（补关键实体）+ `starmap_entities`（status/resolve/merge/reset/list）两个新工具，工具数 13 → 15。
+  - `addEntity` 同名规范名强制合并：`显存 14.8 GB` 与 `显存` 不会变成两个实体。
+- **词汇情绪感知**：`senseOf(text, { lexicon, hintOf })` 在静态词表（层1）之上逐词叠加实体情绪先验（层3/4）；接入 `starmap_write` 与 `starmap_recall` 的线索情绪（不传 hint 时与纯词表逐字一致）。
+- **关键实体全链路落库**：模型切分给的 `keys` 进 `node.keys`（合并时取并集）；历史 733 条回填 719 条。
+
+### 变更
+- **预训练场召回降权**：`worldPenalty: 0.3`（ctx 前缀 `world:` 判定），预训练场不再占普通召回的名额。
+- **召回采样温度** `seedGamma` 3 → 10：γ=3 时 Gumbel 噪声会把最高语义匹配挤出 top1（40 个情境里 16 次跑偏），10 起稳定。
+- **补色带置信度**：模型输出第 5 维 `c`，`spreadFromConf(c)` 0.30→0.08；`reglow` 的 pending 认「缺 conf」的节点。
+- **嵌入请求 `num_ctx=512`**：默认 40960 会吃 11.3G 显存，压到 512 后 ~4.7G。
+- `starmap_recall` 新增 `opts.cue`（内部）：线索情绪可带实体先验。
+
+### 测试
+- 新增 3 个测试文件：`test/entities.test.mjs`（104 断言）、`test/entity-resolve.test.mjs`（20 用例）、`test/emotion-prior.test.mjs`（22 用例）；主套件 136 条。
+
+---
+
 ## 0.10.0 — 2026-12-05
 
 **主题：写入有闸，回忆有语义，旧事能归档。**
